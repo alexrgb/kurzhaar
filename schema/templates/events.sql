@@ -1,6 +1,6 @@
 -- Raw events table. Present in all three databases (raw, api, dashboard).
 -- {{ttl}} is empty in the raw database and a 30 day TTL in api and dashboard (ADR XET8).
--- non_replicated_deduplication_window enables insert deduplication tokens (REQ-METRICS-63R7).
+-- non_replicated_deduplication_window enables insert deduplication tokens (REQ-METRICS-63R7); events_dimensions raises it.
 CREATE TABLE IF NOT EXISTS {{database}}.events
 (
     site_id      LowCardinality(String),
