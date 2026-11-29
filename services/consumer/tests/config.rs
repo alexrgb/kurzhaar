@@ -1,0 +1,66 @@
+use kurzhaar_consumer::config::Config;
+
+fn load(file: Option<&str>, env: &[(&str, &str)]) -> Result<Config, String> {
+    Config::load(file, |k| {
+        env.iter()
+            .find(|(n, _)| *n == k)
+            .map(|(_, v)| v.to_string())
+    })
+}
+
+const MIN: &[(&str, &str)] = &[
+    ("KURZHAAR_CONSUMER_QUEUE_URL", "redis://:secret@r:6379"),
+    ("KURZHAAR_CONSUMER_CLICKHOUSE_URL", "http://ch:8123"),
+];
+
+// verifies: REQ-INGEST-J5R5.S1 (each sink has its own group and dead-letter stream)
+#[test]
+fn each_sink_has_its_own_group() {
+    let raw = load(None, MIN).unwrap();
+    assert_eq!(raw.group(), "kz-raw");
+    assert_eq!(raw.dead_stream(), "kurzhaar:dead:raw");
+    let mut env = MIN.to_vec();
+    env.push(("KURZHAAR_CONSUMER_SINK", "dash"));
+    let dash = load(None, &env).unwrap();
+    assert_eq!(dash.group(), "kz-dash");
+    assert_ne!(raw.group(), dash.group());
+}
+
+#[test]
+fn environment_wins_over_the_file() {
+    let mut env = MIN.to_vec();
+    env.push(("KURZHAAR_CONSUMER_BATCH_SIZE", "7"));
+    let c = load(Some("batch_size = 3\nsink = \"api\""), &env).unwrap();
+    assert_eq!(c.batch_size, 7);
+    assert_eq!(c.sink, "api");
+}
+
+#[test]
+fn bad_values_stop_the_start() {
+    let with = |k: &'static str, v: &'static str| {
+        let mut env = MIN.to_vec();
+        env.push((k, v));
+        load(None, &env)
+    };
+    assert!(with("KURZHAAR_CONSUMER_SINK", "other").is_err());
+    assert!(with("KURZHAAR_CONSUMER_MAX_UNACKED", "0").is_err());
+    assert!(with("KURZHAAR_CONSUMER_BATCH_SIZE", "many").is_err());
+    assert!(with("KURZHAAR_CONSUMER_LISTEN", "nowhere").is_err());
+    assert!(load(None, &[]).is_err(), "the queue URL is required");
+}
+
+#[test]
+fn connection_strings_never_come_from_the_file() {
+    let err = load(Some("queue_url = \"redis://:pw@r\""), MIN).unwrap_err();
+    assert!(err.contains("KURZHAAR_CONSUMER_QUEUE_URL"));
+    assert!(!err.contains("pw"));
+    let err = load(Some("clickhouse_url = \"http://u:pw@c\""), MIN).unwrap_err();
+    assert!(!err.contains("pw"));
+}
+
+#[test]
+fn secrets_are_hidden_in_debug_output() {
+    let c = load(None, MIN).unwrap();
+    let shown = format!("{c:?}");
+    assert!(!shown.contains("secret"), "{shown}");
+}
