@@ -60,6 +60,99 @@ An account for the collector needs only two commands on the event streams:
 ACL SETUSER collector on >PASSWORD ~kurzhaar:events:* -@all +xadd +ping
 ```
 
+### Sizing Redis for the queue
+
+Every number in this section is an **estimate** derived from the message layout in the code and the ADRs. Nothing was measured under load; measure with your own traffic and replace the assumptions. The consumer service is not shipped yet, so the retention and lag behaviour described here is the accepted design (ADR-9FWC, ADR-HB8W) and the logic in `crates/queue`, not something you can observe in a running stack today.
+
+**What is stored.** The collector writes one stream entry per accepted batch (not per event) with two fields: `payload`, the JSON envelope, and `key`, the session hash. ADR-HB8W uses about 3 KB per envelope as its working estimate. The real size depends on events per batch (the tracker sends at most 20) and on tags and campaign fields.
+
+**Memory per queued batch (estimate).**
+
+```
+bytes_per_batch ≈ envelope + key + entry_overhead + groups_pending × pel_overhead
+               ≈ 3000     + 32  + ~100            + groups_pending × ~100
+```
+
+- `entry_overhead` and `pel_overhead` are rough figures for Redis 7 stream and pending-list bookkeeping. Check them with `MEMORY USAGE <stream>` and `XINFO STREAM`.
+- A pending-list entry exists for each group that has read the entry and not acknowledged it, so a stuck sink adds a little per batch on top of the payload.
+- Plan with about 3.5 KB per batch in use, and a 1.3 factor for allocator fragmentation: **about 4.5 KB per batch for `maxmemory` planning**.
+
+**Memory needed.**
+
+```
+maxmemory ≥ batches_per_second × window_seconds × 4.5 KB × 1.2 (headroom)
+window_seconds = max(retention_hours × 3600, longest outage to survive)
+```
+
+The window is the larger of the two, not their sum: retention counts from the entry's age, and an outage only stops trimming, so the stream holds the newest `max(...)` seconds of traffic. Batches per second is lower than events per second; divide by your average events per batch (measure it).
+
+| Batches per second | 1 hour | 24 hours (default retention) |
+| --- | --- | --- |
+| 1 | ~20 MB | ~470 MB |
+| 10 | ~190 MB | ~4.7 GB |
+| 100 | ~1.9 GB | ~47 GB |
+
+These come from the formula and are estimates. The compose default `REDIS_MAXMEMORY=512mb` holds the default 24-hour retention only up to about 1 batch per second. Above that, lower `retention_hours` (ADR-HB8W) and size for the outage you want to survive instead. Redis is a buffer between the collector and ClickHouse, not the store of record; rebuilds beyond the retention period use the RAW cluster (ADR-GTN9).
+
+Keep `maxmemory` well below the host RAM: the operating system needs room, and a fork for an AOF rewrite can use extra memory through copy-on-write under heavy writes (leave free memory up to the data set size as a cautious rule of thumb, not measured here). `maxmemory` does not count replication or AOF buffers.
+
+**Retention and trimming (ADR-9FWC, ADR-HB8W).** The consumers' retention job runs `XTRIM <stream> MINID <id>` once a minute per shard. The id is the smallest of: the cutoff `now - retention_hours`, the oldest pending entry of any group, and the entry after the last one each group has been given. Consequences:
+
+- An entry is removed only when every group has read and acknowledged it and it is older than the retention period.
+- **One pending entry holds back everything after it** in that stream, because `MINID` removes by id, not by state. A message that is never acknowledged stops trimming of its shard until it is acknowledged, claimed or dead-lettered.
+- **A group that has not read an entry keeps it.** A sink that is down or slow leaves its group's position in place, and the stream grows at the speed of the traffic.
+- **A group of a sink you retired holds the stream forever.** If you stop using a sink (`raw`, `api`, `dash`, `stream`), delete its group on every shard: `XGROUP DESTROY kurzhaar:events:<shard> kz-<sink>`. A sink that never started has no group and holds nothing; its group is created when its consumer first starts, at the oldest retained entry.
+- Instances of one sink share the group `kz-<sink>`. An entry that an instance read and then died on is taken over by another instance once it has been idle for **60 seconds** (`XAUTOCLAIM`, checked every 10 seconds). A message that cannot be processed (invalid, unknown major version, or rejected by ClickHouse as bad data after five deliveries) goes to the dead-letter stream and is acknowledged, so it does not hold the stream.
+- The dead-letter stream `kurzhaar:dead:<sink>` is capped at **10,000 entries**, so its memory is bounded: about 10,000 × the envelope size, roughly 30 MB per sink at 3 KB (estimate). Retention does not trim it, so look at it and clear it deliberately.
+
+**Slow or absent sinks, in numbers.** The consumer stops reading at 5,000 unacknowledged messages by default, so a slow ClickHouse makes the backlog grow in Redis. Time until Redis is full is about `free_memory / (batches_per_second × 4.5 KB)` (estimate): with 4 GB free that is about 26 hours at 10 batches per second and under 3 hours at 100. When Redis is full the collector answers `503` with `Retry-After`. The browser tracker then retries (one batch in flight, at most 10 waiting per page, dropped after 1 hour; ADR-RH0Y) and drops what it cannot deliver, and a visitor who leaves the page loses the batches still waiting. The mobile SDKs are not written yet. An outage longer than your Redis headroom therefore loses events.
+
+**Shard count.** Start with `KURZHAAR_COLLECTOR_QUEUE_SHARDS=1`. A stream is one Redis key served by one thread, so shards on a single Redis do not add throughput by themselves (Redis Cluster is not supported). They help in other ways: a smaller stream and pending list to trim and scan, a smaller blast radius for a stuck entry (it holds back only its shard), and more streams to read in parallel. Raise the count when one stream gets very large (tens of millions of entries) or a stuck entry would hold back too much; 4 to 16 is a sensible range (guideline, not a benchmark; the limit is 64). Pick a value you can keep: changing it needs all streams drained first, because it moves sessions between streams.
+
+**Persistence.**
+
+- Keep AOF on (`appendonly yes`), as the compose file does. With `appendfsync everysec` a crash loses about the last second of acknowledged batches; `always` closes that window at a large cost in write speed. Write down which one you chose.
+- AOF and RDB are not backups of analytics data. The queue holds about the retention window, and ClickHouse is the store.
+- Keep disk space for rewrites: plan for at least twice the data set while an AOF rewrite runs. Rewrites start automatically (`auto-aof-rewrite-percentage`).
+- RDB snapshots fork the process just like an AOF rewrite; on a tight memory budget do not run both often.
+- Restart replays the AOF, which takes time in proportion to its size. A queue of tens of GB restarts slowly, which is one reason to consider Kafka (below).
+
+**`maxmemory-policy noeviction`, and why.** Any eviction policy (`allkeys-*`, `volatile-*`) lets Redis delete keys under memory pressure, which here means entries or streams that no sink has read yet: silent data loss. `noeviction` makes Redis refuse `XADD` when full. The collector turns that into `503` and the tracker retries, so back pressure goes to the clients and data is not dropped inside the queue. Do not run other applications or caches in this Redis, and do not change the policy.
+
+**What to watch.**
+
+| Signal | Source | Suggested alert |
+| --- | --- | --- |
+| Redis memory | `INFO memory`: `used_memory` against `maxmemory` | above 70% (ADR-HB8W) |
+| Stream length | `XLEN kurzhaar:events:<shard>` | growing for hours at flat traffic |
+| Group lag and pending | `XINFO GROUPS kurzhaar:events:<shard>` (`lag`, `pending`, `last-delivered-id`) | lag growing for more than 10 minutes |
+| Oldest pending entry | `XPENDING <stream> kz-<sink>` (summary form) | older than a few minutes |
+| Stale groups | `XINFO GROUPS` shows a group of a retired sink | any |
+| Dead letters | `XLEN kurzhaar:dead:<sink>` | any growth |
+| Collector `503` | collector metrics and access log | any sustained rate |
+| Consumer readiness | `/readyz` of each consumer (REQ-INGEST-45RE) | red |
+| AOF health | `INFO persistence`: `aof_last_write_status`, rewrite state | not `ok` |
+| Evictions | `INFO stats`: `evicted_keys` | above 0 (should never happen with `noeviction`) |
+
+The consumer's own lag and oldest-pending metrics are specified in REQ-INGEST-45RE and are not available until the consumer ships; use the `XINFO` and `XPENDING` commands until then.
+
+### When to move to Kafka
+
+**Kafka support is planned, not shipped.** ADR-GTN9 makes the queue selectable and names Kafka for large installs, and the `queue-kafka` compose profile starts a single development broker, but neither the collector nor the consumer has a Kafka backend, and a separate ADR will decide how it works. Do not plan a production move around a date. Today Redis Streams is the only supported queue besides the in-memory development one. Moving between queues will need the old queue drained first, as for a shard-count change.
+
+Consider Kafka when one or more of these holds (thresholds are judgement, not measured limits):
+
+| Condition | Why Redis gets in the way |
+| --- | --- |
+| The memory the formula asks for is above about 25% of the RAM of your largest host, or above roughly 16 to 32 GB | Everything lives in RAM on one instance and Redis Cluster is not supported; Kafka keeps the backlog on disk |
+| You need to survive consumer or ClickHouse outages of many hours at more than about 50 batches per second | The buffer would be tens of GB of RAM; disk is cheaper |
+| Sustained writes above roughly 5,000 batches per second to one Redis, or `XADD` latency often near the collector's 2 s timeout | A single Redis main thread is the ceiling; Kafka scales with partitions and brokers |
+| Several sinks must replay days of history | Retention in days costs RAM on Redis and disk on Kafka |
+| Restart (AOF replay) takes longer than your recovery target | Replay time grows with the data set |
+| You need the queue itself replicated and partitioned | Redis here is a single instance (Sentinel at most) |
+
+Stay on Redis when the formula gives a few GB or less at your retention and outage target. That covers most installs, and Redis is simpler to run (ADR-GTN9). If you are near a threshold, shorten `retention_hours` first and watch the signals above.
+
 ## Collector and Postgres
 
 With `KURZHAAR_COLLECTOR_POSTGRES_URL` set, the collector reads its sites and daily salts from Postgres instead of the fixed `sites` list and in-memory salts. Several collectors then share sessions. The admin backend owns the tables; the collector reads two views and writes nothing:
