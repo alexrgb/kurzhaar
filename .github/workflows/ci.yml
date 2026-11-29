@@ -92,9 +92,21 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8
+        env:
+          CLICKHOUSE_SKIP_USER_SETUP: "1"
+        ports:
+          - 8123:8123
+        options: >-
+          --health-cmd "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       KURZHAAR_TEST_POSTGRES_URL: postgres://postgres:pw@127.0.0.1:5432/postgres
       KURZHAAR_TEST_REDIS_URL: redis://127.0.0.1:6379
+      KURZHAAR_TEST_CLICKHOUSE_URL: http://127.0.0.1:8123
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

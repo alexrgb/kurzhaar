@@ -44,6 +44,8 @@ pub struct Config {
     pub store: String,
     /// Environment only.
     pub clickhouse_url: Option<Secret>,
+    /// Database of the sink; by default `kurzhaar_raw`, `kurzhaar_api` or `kurzhaar_dashboard`.
+    pub clickhouse_database: Option<String>,
     /// Messages read at once; also bounded by `max_unacked`.
     pub batch_size: usize,
     /// How long a read waits for new messages.
@@ -67,6 +69,7 @@ impl Default for Config {
             queue_stream_prefix: "kurzhaar:events".into(),
             store: "clickhouse".into(),
             clickhouse_url: None,
+            clickhouse_database: None,
             batch_size: 100,
             batch_wait_ms: 1000,
             insert_concurrency: 8,
@@ -121,6 +124,9 @@ impl Config {
         if let Some(v) = get("CLICKHOUSE_URL") {
             c.clickhouse_url = Some(Secret(v)).filter(|v| !v.0.is_empty());
         }
+        if let Some(v) = get("CLICKHOUSE_DATABASE") {
+            c.clickhouse_database = Some(v).filter(|v| !v.is_empty());
+        }
         if let Some(v) = get("BATCH_SIZE") {
             c.batch_size = number("BATCH_SIZE", &v)?;
         }
@@ -165,6 +171,7 @@ impl Config {
                 if self.clickhouse_url.is_none() {
                     return Err("store `clickhouse` needs KURZHAAR_CONSUMER_CLICKHOUSE_URL".into());
                 }
+                self.clickhouse_settings()?;
             }
             "discard" => {}
             other => {
@@ -186,6 +193,48 @@ impl Config {
             }
         }
         Ok(())
+    }
+
+    /// Connection settings from the ClickHouse URL (`http://user:password@host:8123`). The path
+    /// of the URL is ignored; the database comes from `clickhouse_database` or the sink's default.
+    pub fn clickhouse_settings(&self) -> Result<kurzhaar_clickhouse::Settings, String> {
+        let raw = self
+            .clickhouse_url
+            .as_ref()
+            .ok_or("KURZHAAR_CONSUMER_CLICKHOUSE_URL is not set")?
+            .expose();
+        // The text of a parse error can quote the input, so it is not passed on.
+        let mut url = url::Url::parse(raw)
+            .map_err(|_| "KURZHAAR_CONSUMER_CLICKHOUSE_URL is not a valid URL".to_string())?;
+        if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
+            return Err("KURZHAAR_CONSUMER_CLICKHOUSE_URL must be an http or https URL".into());
+        }
+        let decode = |s: &str| {
+            percent_encoding::percent_decode_str(s)
+                .decode_utf8_lossy()
+                .into_owned()
+        };
+        let user = Some(url.username()).filter(|u| !u.is_empty()).map(decode);
+        let password = url.password().map(decode);
+        let _ = url.set_username("");
+        let _ = url.set_password(None);
+        url.set_path("");
+        url.set_query(None);
+        let database =
+            self.clickhouse_database
+                .clone()
+                .unwrap_or_else(|| match self.sink.as_str() {
+                    "dash" => "kurzhaar_dashboard".to_string(),
+                    sink => format!("kurzhaar_{sink}"),
+                });
+        Ok(kurzhaar_clickhouse::Settings {
+            url: url.as_str().trim_end_matches('/').to_string(),
+            user,
+            password,
+            database,
+            // The sinks with rollups cannot use asynchronous inserts (ADR-HB8W).
+            async_insert: self.sink == "raw",
+        })
     }
 
     /// The group every instance of this sink shares (ADR-HB8W).

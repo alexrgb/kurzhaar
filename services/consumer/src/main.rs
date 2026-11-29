@@ -1,3 +1,4 @@
+use kurzhaar_consumer::clickhouse_store::ClickhouseStore;
 use kurzhaar_consumer::config::Config;
 use kurzhaar_consumer::metrics::Metrics;
 use kurzhaar_consumer::runner::{self, Settings};
@@ -38,10 +39,16 @@ async fn main() {
             tracing::warn!("store `discard`: events are read and thrown away; development only");
             Arc::new(DiscardStore)
         }
-        _ => fail(
-            "the ClickHouse store is not available yet: it arrives with the schema change \
-             (ADR-HB8W, order of work); use store = \"discard\" for development",
-        ),
+        _ => {
+            let settings = match config.clickhouse_settings() {
+                Ok(s) => s,
+                Err(e) => fail(&e),
+            };
+            tracing::info!(database = %settings.database, async_insert = settings.async_insert, "inserting into ClickHouse");
+            Arc::new(ClickhouseStore::new(kurzhaar_clickhouse::Client::new(
+                &settings,
+            )))
+        }
     };
     let url = config.queue_url.as_ref().expect("validated").expose();
     let consumer: Arc<dyn Consumer> = match RedisConsumer::new(
