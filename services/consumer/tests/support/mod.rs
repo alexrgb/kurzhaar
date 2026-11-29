@@ -135,6 +135,9 @@ pub struct FakeStore {
     pub attempts: Mutex<u32>,
     pub delay: Duration,
     pub reachable: Mutex<bool>,
+    /// The visit ids of every inserted envelope, by token.
+    pub visits: Mutex<Vec<(String, Vec<u64>)>>,
+    pub seeds: Mutex<Vec<kurzhaar_consumer::visits::Seed>>,
 }
 
 impl FakeStore {
@@ -145,6 +148,8 @@ impl FakeStore {
             attempts: Mutex::new(0),
             delay: Duration::ZERO,
             reachable: Mutex::new(true),
+            visits: Mutex::new(Vec::new()),
+            seeds: Mutex::new(Vec::new()),
         }
     }
 
@@ -165,6 +170,10 @@ impl Store for FakeStore {
             match *self.mode.lock().unwrap() {
                 Mode::Ok => {
                     self.stored.lock().unwrap().push(envelope.token.clone());
+                    self.visits.lock().unwrap().push((
+                        envelope.token.clone(),
+                        envelope.events.iter().map(|e| e.visit_id).collect(),
+                    ));
                     Ok(())
                 }
                 Mode::Down => Err(StoreError::Unavailable("down".into())),
@@ -175,6 +184,12 @@ impl Store for FakeStore {
 
     fn ping(&self) -> BoxFuture<'_, bool> {
         Box::pin(async move { *self.reachable.lock().unwrap() })
+    }
+
+    fn recent_visits(
+        &self,
+    ) -> BoxFuture<'_, Result<Vec<kurzhaar_consumer::visits::Seed>, StoreError>> {
+        Box::pin(async move { Ok(self.seeds.lock().unwrap().clone()) })
     }
 }
 

@@ -3,7 +3,7 @@
 //! (ADR-HB8W). The password never appears in `Debug` output or in errors.
 
 use clickhouse::Row;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// One row of the `events` table. Columns of the table that are not listed here keep their
@@ -57,6 +57,17 @@ pub struct EventRow {
     pub cls: Option<f32>,
     pub fcp_ms: Option<u32>,
     pub ttfb_ms: Option<u32>,
+}
+
+/// The newest visit of one session, read back to rebuild the consumer's state (ADR-RWB4).
+#[derive(Debug, Clone, PartialEq, Eq, Row, Deserialize)]
+pub struct VisitRow {
+    pub site_id: String,
+    pub session_hash: String,
+    /// Milliseconds since the Unix epoch of the session's newest stored event.
+    pub last_ts: i64,
+    #[serde(rename = "newest_visit")]
+    pub visit_id: u64,
 }
 
 #[derive(Clone)]
@@ -143,6 +154,27 @@ impl Client {
             insert.write(row).await.map_err(classify)?;
         }
         insert.end().await.map_err(classify)
+    }
+
+    /// The newest visit of every session that had an event in the `window_ms` before the newest
+    /// event in the table, not before now, so the state is not empty after a long outage
+    /// (REQ-INGEST-DX9Z S6). Events without a visit id are ignored.
+    pub async fn recent_visits(&self, window_ms: u64) -> Result<Vec<VisitRow>, InsertError> {
+        let sql = format!(
+            "SELECT site_id, session_hash, \
+                    toInt64(toUnixTimestamp64Milli(max(ts))) AS last_ts, \
+                    argMax(visit_id, ts) AS newest_visit \
+             FROM {} \
+             WHERE visit_id != 0 \
+               AND ts >= (SELECT max(ts) FROM {}) - toIntervalMillisecond({window_ms}) \
+             GROUP BY site_id, session_hash",
+            self.table, self.table
+        );
+        self.inner
+            .query(&sql)
+            .fetch_all::<VisitRow>()
+            .await
+            .map_err(classify)
     }
 
     /// Whether the server answers a trivial query within a few seconds.

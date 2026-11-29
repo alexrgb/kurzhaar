@@ -8,3 +8,4 @@ pub mod http;
 pub mod metrics;
 pub mod runner;
 pub mod store;
+pub mod visits;

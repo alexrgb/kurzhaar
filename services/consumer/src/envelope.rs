@@ -38,6 +38,9 @@ pub struct Event {
     pub ts: u64,
     #[serde(rename = "type")]
     pub kind: u8,
+    /// Set by the consumer before the insert, never read from the message.
+    #[serde(skip)]
+    pub visit_id: u64,
     pub name: Option<String>,
     pub url: Option<String>,
     pub title: Option<String>,

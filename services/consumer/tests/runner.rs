@@ -220,3 +220,67 @@ async fn queue_down_marks_the_consumer_not_ready() {
     until("ready again", || r.metrics.queue_ok.load(Relaxed)).await;
     r.finish().await;
 }
+
+fn envelope_at(token: &str, session: &str, ts: u64) -> String {
+    format!(
+        r#"{{"v":1,"token":"{token}","site":"s1","received_at":2000,"session":"{session}","events":[{{"ts":{ts},"type":0,"props":{{}}}}]}}"#
+    )
+}
+
+fn visit_of(r: &Running, token: &str) -> u64 {
+    r.store
+        .visits
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(t, _)| t == token)
+        .unwrap()
+        .1[0]
+}
+
+// verifies: REQ-INGEST-DX9Z.S1 (visits are assigned in read order before the parallel inserts)
+#[tokio::test]
+async fn visits_follow_read_order_not_insert_order() {
+    let mut store = FakeStore::new(Mode::Ok);
+    store.delay = Duration::from_millis(20);
+    let r = start(store, settings());
+    let t = 1_800_000_000_000u64;
+    r.queue.push(delivery("1-0", envelope_at("a", "x", t)));
+    r.queue
+        .push(delivery("2-0", envelope_at("b", "x", t + 10 * 60_000)));
+    r.queue
+        .push(delivery("3-0", envelope_at("c", "x", t + 50 * 60_000)));
+    r.queue.push(delivery("4-0", envelope_at("d", "y", t)));
+    until("all stored", || r.store.stored().len() == 4).await;
+    assert_eq!(visit_of(&r, "a"), visit_of(&r, "b"));
+    assert_ne!(
+        visit_of(&r, "b"),
+        visit_of(&r, "c"),
+        "40 minutes later is a new visit"
+    );
+    assert_ne!(visit_of(&r, "a"), visit_of(&r, "d"));
+    r.finish().await;
+}
+
+// verifies: REQ-INGEST-DX9Z.S2 (the visit state comes from the store before the first message)
+#[tokio::test]
+async fn the_state_is_seeded_before_reading() {
+    let store = FakeStore::new(Mode::Ok);
+    let t = 1_800_000_000_000u64;
+    store
+        .seeds
+        .lock()
+        .unwrap()
+        .push(kurzhaar_consumer::visits::Seed {
+            site: "s1".into(),
+            session: "x".into(),
+            last_ts: t,
+            visit_id: 777,
+        });
+    let r = start(store, settings());
+    r.queue
+        .push(delivery("1-0", envelope_at("a", "x", t + 5 * 60_000)));
+    until("stored", || r.store.stored().len() == 1).await;
+    assert_eq!(visit_of(&r, "a"), 777);
+    r.finish().await;
+}

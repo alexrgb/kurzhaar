@@ -2,6 +2,7 @@
 //! Where events go. The ClickHouse store comes with the schema change (ADR-HB8W, order of work).
 
 use crate::envelope::Envelope;
+use crate::visits::Seed;
 use kurzhaar_queue::BoxFuture;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +20,12 @@ pub trait Store: Send + Sync {
 
     /// Whether the sink answers; feeds `/readyz`.
     fn ping(&self) -> BoxFuture<'_, bool>;
+
+    /// The newest visit of each session active in the 30 minutes before the newest stored event,
+    /// to rebuild the visit state at start (REQ-INGEST-DX9Z). Empty for a store without history.
+    fn recent_visits(&self) -> BoxFuture<'_, Result<Vec<Seed>, StoreError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 /// Accepts everything and keeps nothing. For development and tests only.
