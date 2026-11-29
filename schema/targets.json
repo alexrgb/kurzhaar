@@ -7,11 +7,11 @@
   "api": {
     "database": "kurzhaar_api",
     "params": { "ttl": "TTL toDateTime(ts) + INTERVAL 30 DAY" },
-    "templates": ["events", "events_dimensions", "traffic_hourly", "pages_daily", "referrers_daily", "countries_daily"]
+    "templates": ["events", "events_dimensions", "traffic_hourly", "pages_daily", "referrers_daily", "countries_daily", "rollup_dedup_window"]
   },
   "dashboard": {
     "database": "kurzhaar_dashboard",
     "params": { "ttl": "TTL toDateTime(ts) + INTERVAL 30 DAY" },
-    "templates": ["events", "events_dimensions", "traffic_hourly", "pages_daily", "referrers_daily", "countries_daily"]
+    "templates": ["events", "events_dimensions", "traffic_hourly", "pages_daily", "referrers_daily", "countries_daily", "rollup_dedup_window"]
   }
 }

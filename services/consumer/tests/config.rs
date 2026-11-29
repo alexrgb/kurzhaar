@@ -64,3 +64,52 @@ fn secrets_are_hidden_in_debug_output() {
     let shown = format!("{c:?}");
     assert!(!shown.contains("secret"), "{shown}");
 }
+
+// verifies: REQ-INGEST-J5R5.S1 (each sink inserts into its own cluster's database; only raw inserts asynchronously)
+#[test]
+fn clickhouse_settings_follow_the_sink() {
+    let with = |sink: &str, url: &str| {
+        load(
+            None,
+            &[
+                ("KURZHAAR_CONSUMER_QUEUE_URL", "redis://r"),
+                ("KURZHAAR_CONSUMER_CLICKHOUSE_URL", url),
+                ("KURZHAAR_CONSUMER_SINK", sink),
+            ],
+        )
+        .unwrap()
+        .clickhouse_settings()
+        .unwrap()
+    };
+    let raw = with("raw", "http://alice:p%40ss%3Aword@ch:8123/ignored");
+    assert_eq!(raw.url, "http://ch:8123");
+    assert_eq!(raw.user.as_deref(), Some("alice"));
+    assert_eq!(raw.password.as_deref(), Some("p@ss:word"));
+    assert_eq!(raw.database, "kurzhaar_raw");
+    assert!(raw.async_insert);
+    let api = with("api", "https://ch:8443");
+    assert_eq!(
+        (api.database.as_str(), api.async_insert),
+        ("kurzhaar_api", false)
+    );
+    assert_eq!(api.user, None);
+    assert_eq!(
+        with("dash", "http://ch:8123").database,
+        "kurzhaar_dashboard"
+    );
+}
+
+#[test]
+fn a_bad_clickhouse_url_stops_the_start_without_quoting_it() {
+    for url in ["not a url with pw", "ftp://u:pw@h/", "http://"] {
+        let err = load(
+            None,
+            &[
+                ("KURZHAAR_CONSUMER_QUEUE_URL", "redis://r"),
+                ("KURZHAAR_CONSUMER_CLICKHOUSE_URL", url),
+            ],
+        )
+        .unwrap_err();
+        assert!(!err.contains("pw"), "{err}");
+    }
+}

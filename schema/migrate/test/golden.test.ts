@@ -124,3 +124,22 @@ test('a database that applied only `events` gets the new columns from the next m
   assert.equal(c!.n, 1);
   await ch.exec(`DROP DATABASE IF EXISTS ${db} SYNC`);
 });
+
+// verifies: REQ-INGEST-C5GW.S4 (the rollups drop a redelivery too, after more inserts than the old window)
+test('a redelivery after 1500 other inserts is not counted again by the rollups', { skip }, async () => {
+  await fresh();
+  const ts = new Date().toISOString().replace('T', ' ').replace('Z', '');
+  const row = (n: number) => ({ site_id: 'win', ts, type: 0, session_hash: `s${n}` });
+  const views = async () => {
+    const [r] = await ch.query<{ v: number }>(`SELECT sum(views) AS v FROM ${DB.api}.traffic_hourly WHERE site_id = 'win'`);
+    return r!.v;
+  };
+  await ch.insert(`${DB.api}.events`, [row(0)], 'envelope-0');
+  const others = Array.from({ length: 1500 }, (_, i) => i + 1);
+  for (let i = 0; i < others.length; i += 50) {
+    await Promise.all(others.slice(i, i + 50).map((n) => ch.insert(`${DB.api}.events`, [row(n)], `envelope-${n}`)));
+  }
+  assert.equal(await views(), 1501);
+  await ch.insert(`${DB.api}.events`, [row(0)], 'envelope-0');
+  assert.equal(await views(), 1501);
+});

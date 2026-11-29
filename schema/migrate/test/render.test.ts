@@ -50,3 +50,14 @@ test('the deduplication window is raised by the dimensions migration', () => {
   const sql = render(targets, 'raw').find((m) => m.name === 'events_dimensions')!.statements.join('\n');
   assert.match(sql, /MODIFY SETTING non_replicated_deduplication_window = 100000/);
 });
+
+test('the rollup tables get the larger deduplication window in api and dashboard only', () => {
+  const names = (t: 'raw' | 'api' | 'dashboard') => render(targets, t).map((m) => m.name);
+  assert.ok(!names('raw').includes('rollup_dedup_window'));
+  for (const t of ['api', 'dashboard'] as const) {
+    const m = render(targets, t).find((x) => x.name === 'rollup_dedup_window')!;
+    assert.equal(m.statements.length, 4);
+    for (const s of m.statements) assert.match(s, /non_replicated_deduplication_window = 100000/);
+    assert.ok(names(t).indexOf('rollup_dedup_window') > names(t).indexOf('countries_daily'));
+  }
+});
