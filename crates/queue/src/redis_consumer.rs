@@ -3,7 +3,7 @@
 //! entries a dead instance left behind, a dead-letter stream and the retention job.
 
 use crate::redis::stream_name;
-use crate::{BoxFuture, Consumer, Delivery, QueueError};
+use crate::{BoxFuture, Consumer, Delivery, QueueError, Stats};
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use redis::Value;
 use std::collections::HashMap;
@@ -374,6 +374,48 @@ impl Consumer for RedisConsumer {
         })
     }
 
+    fn stats(&self, now_ms: u64) -> BoxFuture<'_, Result<Stats, QueueError>> {
+        Box::pin(async move {
+            let mut conn = self.commands().await?;
+            let mut total = Stats::default();
+            let mut oldest: Option<u64> = None;
+            for stream in &self.streams {
+                let groups: Vec<Value> = redis::cmd("XINFO")
+                    .arg("GROUPS")
+                    .arg(stream)
+                    .query_async(&mut conn)
+                    .await
+                    .map_err(err)?;
+                for group in groups {
+                    let info = info_map(group);
+                    if info.get("name").and_then(text).as_deref() != Some(&self.config.group) {
+                        continue;
+                    }
+                    total.pending += count(info.get("pending"));
+                    total.lag += count(info.get("lag"));
+                    let summary: Value = redis::cmd("XPENDING")
+                        .arg(stream)
+                        .arg(&self.config.group)
+                        .query_async(&mut conn)
+                        .await
+                        .map_err(err)?;
+                    if let Value::Array(s) = &summary {
+                        if let Some((ms, _)) = s.get(1).and_then(text).and_then(|id| parse_id(&id))
+                        {
+                            oldest = Some(oldest.map_or(ms, |o| o.min(ms)));
+                        }
+                    }
+                }
+            }
+            total.oldest_pending_age_ms = oldest.map_or(0, |ms| now_ms.saturating_sub(ms));
+            Ok(total)
+        })
+    }
+
+    fn trim(&self, retention: Duration, now_ms: u64) -> BoxFuture<'_, Result<usize, QueueError>> {
+        Box::pin(RedisConsumer::trim(self, retention, now_ms))
+    }
+
     fn dead_letter<'a>(
         &'a self,
         delivery: &'a Delivery,
@@ -406,6 +448,14 @@ impl Consumer for RedisConsumer {
             )
             .await
         })
+    }
+}
+
+/// A non-negative integer reply; nil and anything else count as 0.
+fn count(v: Option<&Value>) -> u64 {
+    match v {
+        Some(Value::Int(n)) => (*n).max(0) as u64,
+        _ => 0,
     }
 }
 

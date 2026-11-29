@@ -108,6 +108,17 @@ pub struct Delivery {
     pub attempt: u32,
 }
 
+/// What a sink's group looks like from the queue (REQ-INGEST-45RE).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Stats {
+    /// Delivered and not yet acknowledged.
+    pub pending: u64,
+    /// Not yet delivered to the group.
+    pub lag: u64,
+    /// Age in milliseconds of the oldest pending message, 0 with none pending.
+    pub oldest_pending_age_ms: u64,
+}
+
 /// The read side of the queue: one consumer group per sink (ADR-HB8W).
 pub trait Consumer: Send + Sync {
     /// Returns up to `max` messages: entries still pending for this consumer first, then entries
@@ -125,4 +136,11 @@ pub trait Consumer: Send + Sync {
         delivery: &'a Delivery,
         reason: &'a str,
     ) -> BoxFuture<'a, Result<(), QueueError>>;
+
+    /// Reads the group's pending count, lag and the age of its oldest pending message.
+    fn stats(&self, now_ms: u64) -> BoxFuture<'_, Result<Stats, QueueError>>;
+
+    /// Removes messages older than `retention` that every group has finished with; safe to run
+    /// from every instance (REQ-QUEUE-YATM). Returns how many were removed.
+    fn trim(&self, retention: Duration, now_ms: u64) -> BoxFuture<'_, Result<usize, QueueError>>;
 }

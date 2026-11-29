@@ -1,3 +1,113 @@
-fn main() {
-    println!("consumer: not implemented yet");
+use kurzhaar_consumer::config::Config;
+use kurzhaar_consumer::metrics::Metrics;
+use kurzhaar_consumer::runner::{self, Settings};
+use kurzhaar_consumer::store::{DiscardStore, Store};
+use kurzhaar_queue::redis_consumer::{ConsumerConfig, RedisConsumer};
+use kurzhaar_queue::Consumer;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::watch;
+
+#[tokio::main]
+async fn main() {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .json()
+        .init();
+
+    // The file path comes from the first argument or KURZHAAR_CONSUMER_CONFIG.
+    let path = std::env::args()
+        .nth(1)
+        .or_else(|| std::env::var("KURZHAAR_CONSUMER_CONFIG").ok());
+    let file = path
+        .as_deref()
+        .map(|p| std::fs::read_to_string(p).map_err(|e| format!("cannot read {p}: {e}")));
+    let file = match file.transpose() {
+        Ok(f) => f,
+        Err(e) => fail(&e),
+    };
+    let config = match Config::load(file.as_deref(), |k| std::env::var(k).ok()) {
+        Ok(c) => c,
+        Err(e) => fail(&e),
+    };
+
+    let store: Arc<dyn Store> = match config.store.as_str() {
+        "discard" => {
+            tracing::warn!("store `discard`: events are read and thrown away; development only");
+            Arc::new(DiscardStore)
+        }
+        _ => fail(
+            "the ClickHouse store is not available yet: it arrives with the schema change \
+             (ADR-HB8W, order of work); use store = \"discard\" for development",
+        ),
+    };
+    let url = config.queue_url.as_ref().expect("validated").expose();
+    let consumer: Arc<dyn Consumer> = match RedisConsumer::new(
+        url,
+        ConsumerConfig {
+            prefix: config.queue_stream_prefix.clone(),
+            shards: config.queue_shards,
+            group: config.group(),
+            consumer: instance_name(),
+            dead_stream: config.dead_stream(),
+            claim_idle: kurzhaar_queue::redis_consumer::CLAIM_IDLE,
+        },
+    ) {
+        Ok(c) => Arc::new(c),
+        Err(e) => fail(&e.to_string()),
+    };
+
+    let metrics = Arc::new(Metrics::new(&config.sink));
+    let (stop_tx, stop) = watch::channel(false);
+    let listener = tokio::net::TcpListener::bind(&config.listen)
+        .await
+        .unwrap_or_else(|e| fail(&format!("listen: {e}")));
+    let app = kurzhaar_consumer::http::router(metrics.clone());
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    tokio::spawn(runner::watch_health(
+        consumer.clone(),
+        store.clone(),
+        metrics.clone(),
+        Duration::from_secs(5),
+        stop.clone(),
+    ));
+    tokio::spawn(runner::retain(
+        consumer.clone(),
+        Duration::from_secs(config.retention_hours * 3600),
+        Duration::from_secs(60),
+        stop.clone(),
+    ));
+
+    let settings = Settings {
+        batch_size: config.batch_size,
+        max_unacked: config.max_unacked,
+        block: Duration::from_millis(config.batch_wait_ms),
+        concurrency: config.insert_concurrency,
+        retry_min: Duration::from_millis(500),
+        retry_max: Duration::from_secs(30),
+    };
+    tracing::info!(sink = %config.sink, listen = %config.listen, "consumer started");
+    let work = tokio::spawn(runner::run(consumer, store, settings, metrics, stop));
+    let _ = tokio::signal::ctrl_c().await;
+    tracing::info!("stopping: finishing the inserts in flight");
+    let _ = stop_tx.send(true);
+    let _ = work.await;
+}
+
+/// Host, process id and a random part, so two instances never share a name (ADR-HB8W).
+fn instance_name() -> String {
+    let host = std::env::var("HOSTNAME").unwrap_or_else(|_| "host".into());
+    let mut random = [0u8; 4];
+    getrandom::fill(&mut random).expect("random bytes");
+    let random: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    format!("{host}-{}-{random}", std::process::id())
+}
+
+fn fail(message: &str) -> ! {
+    eprintln!("consumer: {message}");
+    std::process::exit(1)
 }
