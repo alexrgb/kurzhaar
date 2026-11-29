@@ -7,11 +7,23 @@ schema/
   targets.json     which templates each database gets (raw, api, dashboard) and its parameters
   templates/       SQL templates ({{database}}, {{uniq}}, {{ttl}} placeholders)
     events.sql           raw events table (30 day TTL in api and dashboard, none in raw)
+    events_dimensions.sql  columns added for the consumer (ADR-HB8W) and the larger deduplication window
     traffic_hourly.sql   views, custom events, visitors per hour
     pages_daily.sql, referrers_daily.sql, countries_daily.sql
     queries/             read queries over the rollups, shared by all readers
   migrate/         TypeScript tool that renders and applies the templates, and the golden test
 ```
+
+## Event columns
+
+`events` starts with the first-release columns (site, time, type, name, path, title, referrer, country, session hash, identity hash, screen, language, props). `events_dimensions` adds what the consumer writes beyond that:
+
+- `visit_id` (UInt64, 0 = not assigned): the visit of ADR-RWB4, a 64-bit hash of the session hash and the first event's time.
+- `browser`, `browser_major`, `os`, `os_major`, `device` (desktop, mobile, tablet, other) and `bot` (stored and flagged; rollups leave bots out by default).
+- `tags` and the campaign fields: `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content` and the click identifiers of ADR-B0B4 and ADR-6RMH. Empty string means absent.
+- Engagement (`engaged_ms`, `scroll_pct`) and Web Vitals (`lcp_ms`, `inp_ms`, `cls`, `fcp_ms`, `ttfb_ms`) are Nullable: an absent value is NULL, so percentiles skip it.
+
+`non_replicated_deduplication_window` is raised from 1000 to 100000 by the same migration. An insert's deduplication token is remembered for that many inserts; the consumer makes one insert per envelope, so 1000 would be a few seconds at high rates. Operators who already run the schema get the change by running `migrate` again; it belongs in the release notes.
 
 ## Metric definitions
 

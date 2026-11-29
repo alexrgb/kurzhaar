@@ -38,3 +38,15 @@ test('an unknown placeholder is an error and ClickHouse parameters are left alon
 test('statements are split at line-ending semicolons and comments are dropped', () => {
   assert.deepEqual(splitStatements('-- c\nA;\n\nB;\n'), ['A', 'B']);
 });
+
+test('every target applies the events migration before its dimensions', () => {
+  for (const t of ['raw', 'api', 'dashboard'] as const) {
+    const names = render(targets, t).map((m) => m.name);
+    assert.ok(names.indexOf('events') >= 0 && names.indexOf('events_dimensions') === names.indexOf('events') + 1, t);
+  }
+});
+
+test('the deduplication window is raised by the dimensions migration', () => {
+  const sql = render(targets, 'raw').find((m) => m.name === 'events_dimensions')!.statements.join('\n');
+  assert.match(sql, /MODIFY SETTING non_replicated_deduplication_window = 100000/);
+});
