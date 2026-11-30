@@ -5,6 +5,7 @@
 use crate::envelope::{self, Envelope};
 use crate::metrics::Metrics;
 use crate::store::{Store, StoreError};
+use crate::visits::Visits;
 use futures_util::stream::{self, StreamExt};
 use kurzhaar_queue::{Consumer, Delivery};
 use std::sync::atomic::Ordering::Relaxed;
@@ -52,6 +53,28 @@ pub async fn run(
     stop: watch::Receiver<bool>,
 ) {
     let mut wait = settings.retry_min;
+    // The visit state comes from the sink's own cluster before the first message is read
+    // (REQ-INGEST-DX9Z S2, S6).
+    let mut visits = Visits::new();
+    loop {
+        match store.recent_visits().await {
+            Ok(seeds) => {
+                tracing::info!(sessions = seeds.len(), "visit state rebuilt");
+                visits.seed(seeds);
+                break;
+            }
+            Err(e) => {
+                metrics.store_ok.store(false, Relaxed);
+                tracing::warn!(error = ?e, "cannot rebuild the visit state; will retry");
+                if *stop.borrow() {
+                    return;
+                }
+                pause(wait, stop.clone()).await;
+                wait = (wait * 2).min(settings.retry_max);
+            }
+        }
+    }
+    let mut wait = settings.retry_min;
     while !*stop.borrow() {
         let n = settings.batch_size.min(settings.max_unacked).max(1);
         let batch = match consumer.read(n, settings.block).await {
@@ -69,7 +92,16 @@ pub async fn run(
             }
         };
         if !batch.is_empty() {
-            process(&*consumer, &store, &settings, &metrics, &stop, batch).await;
+            process(
+                &*consumer,
+                &store,
+                &settings,
+                &metrics,
+                &stop,
+                &mut visits,
+                batch,
+            )
+            .await;
         }
     }
 }
@@ -80,12 +112,18 @@ async fn process(
     settings: &Settings,
     metrics: &Metrics,
     stop: &watch::Receiver<bool>,
+    visits: &mut Visits,
     batch: Vec<Delivery>,
 ) {
     let mut readable = Vec::new();
     for delivery in batch {
         match envelope::parse(&delivery.payload) {
-            Ok(env) => readable.push((delivery, env)),
+            // Visits are assigned here, one envelope after the other in read order, so the
+            // parallel inserts below cannot change them.
+            Ok(mut env) => {
+                visits.assign(&mut env);
+                readable.push((delivery, env));
+            }
             Err(reject) => set_aside(consumer, metrics, &delivery, &reject.0).await,
         }
     }

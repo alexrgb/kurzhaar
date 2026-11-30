@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 axum = "0.8"
+blake3 = "1"
 futures-util = "0.3"
 getrandom = "0.3"
 kurzhaar-clickhouse = { path = "../../crates/clickhouse" }

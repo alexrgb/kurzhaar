@@ -998,6 +998,7 @@ name = "kurzhaar-consumer"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "blake3",
  "clickhouse",
  "futures-util",
  "getrandom 0.3.4",

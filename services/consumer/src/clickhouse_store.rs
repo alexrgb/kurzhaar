@@ -3,6 +3,7 @@
 
 use crate::envelope::{Envelope, Event};
 use crate::store::{Store, StoreError};
+use crate::visits::{Seed, GAP_MS};
 use kurzhaar_clickhouse::{Client, EventRow, InsertError};
 use kurzhaar_queue::BoxFuture;
 
@@ -36,12 +37,35 @@ impl Store for ClickhouseStore {
     fn ping(&self) -> BoxFuture<'_, bool> {
         Box::pin(self.client.ping())
     }
+
+    fn recent_visits(&self) -> BoxFuture<'_, Result<Vec<Seed>, StoreError>> {
+        Box::pin(async move {
+            let rows = self
+                .client
+                .recent_visits(GAP_MS)
+                .await
+                .map_err(|e| match e {
+                    InsertError::Unavailable(m) | InsertError::BadData(m) => {
+                        StoreError::Unavailable(m)
+                    }
+                })?;
+            Ok(rows
+                .into_iter()
+                .map(|r| Seed {
+                    site: r.site_id,
+                    session: r.session_hash,
+                    last_ts: u64::try_from(r.last_ts).unwrap_or(0),
+                    visit_id: r.visit_id,
+                })
+                .collect())
+        })
+    }
 }
 
 /// The longest campaign value kept; longer ones are cut.
 const MAX_CAMPAIGN_CHARS: usize = 256;
 
-/// One row per event of the envelope. `visit_id` stays 0 until the consumer assigns visits.
+/// One row per event of the envelope, with the visit id the consumer assigned.
 pub fn rows(env: &Envelope) -> Vec<EventRow> {
     env.events.iter().map(|e| row(env, e)).collect()
 }
@@ -66,7 +90,7 @@ fn row(env: &Envelope, e: &Event) -> EventRow {
             .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect(),
-        visit_id: 0,
+        visit_id: e.visit_id,
         browser: env.browser.clone().unwrap_or_default(),
         browser_major: env
             .browser_major

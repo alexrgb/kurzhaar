@@ -202,10 +202,10 @@ async fn envelopes_flow_from_redis_to_clickhouse_once() {
     assert_eq!(consumer.stats(0).await.unwrap().pending, 0);
 }
 
-// verifies: REQ-INGEST-2FH3.S1 (ClickHouse down: nothing is acknowledged, the message stays pending)
+// verifies: REQ-INGEST-2FH3.S1 (ClickHouse down: nothing is acknowledged or lost)
 // verifies: REQ-INGEST-45RE.S3 (ClickHouse down: the store reports itself unreachable)
 #[tokio::test]
-async fn clickhouse_down_keeps_the_message_pending() {
+async fn clickhouse_down_loses_nothing() {
     let Some(r) = redis_env().await else { return };
     let queue = RedisQueue::new(&r.url, &r.prefix, 1).unwrap();
     queue
@@ -254,18 +254,19 @@ async fn clickhouse_down_keeps_the_message_pending() {
         metrics.clone(),
         rx,
     ));
-    until("a failed insert", || {
-        metrics.insert_failures.load(Relaxed) >= 2
-    })
-    .await;
+    // Without ClickHouse the visit state cannot be rebuilt, so the consumer does not even read:
+    // the message is neither lost nor acknowledged, and the consumer is not ready.
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(!metrics.store_ok.load(Relaxed));
     assert_eq!(metrics.inserted_messages.load(Relaxed), 0);
     assert!(!kurzhaar_consumer::store::Store::ping(&*down).await);
-    assert_eq!(consumer.stats(0).await.unwrap().pending, 1);
+    let stats = consumer.stats(0).await.unwrap();
+    assert_eq!((stats.pending, stats.lag), (0, 1));
     stop.send(true).unwrap();
     task.await.unwrap();
     assert_eq!(
-        consumer.stats(0).await.unwrap().pending,
+        consumer.stats(0).await.unwrap().lag,
         1,
-        "still pending after the stop"
+        "still waiting after the stop"
     );
 }
