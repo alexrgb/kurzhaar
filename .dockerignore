@@ -1,0 +1,10 @@
+.git
+.github
+.claude
+**/node_modules
+**/target
+**/dist
+.turbo
+.build
+deploy/compose/.env
+docs

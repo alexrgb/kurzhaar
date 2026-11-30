@@ -9,8 +9,9 @@
 #   queue-kafka    Kafka (single-node KRaft)
 #   queue-rabbitmq RabbitMQ
 #
-# See deploy/README.md. Application services are not implemented yet; their
-# placeholders are at the bottom of this file and are commented out.
+# See deploy/README.md. The schema migration and the consumers are built from this
+# repository. The other application services are not implemented yet; their placeholders
+# are at the bottom of this file and are commented out.
 
 name: kurzhaar
 
@@ -27,6 +28,30 @@ x-clickhouse-common: &clickhouse-common
     timeout: 5s
     retries: 10
     start_period: 20s
+
+# One build for every Rust service: the repository root is the context (deploy/docker).
+x-consumer: &consumer
+  build:
+    context: ../..
+    dockerfile: deploy/docker/rust.Dockerfile
+    args:
+      PACKAGE: kurzhaar-consumer
+      BIN: consumer
+  image: kurzhaar-consumer:${KURZHAAR_VERSION:-dev}
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "/usr/local/bin/service", "--healthcheck"]
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 15s
+
+x-schema: &schema
+  build:
+    context: ../..
+    dockerfile: deploy/docker/schema.Dockerfile
+  image: kurzhaar-schema:${KURZHAAR_VERSION:-dev}
+  restart: "no"
 
 services:
   # ---------------------------------------------------------------- Postgres
@@ -195,6 +220,115 @@ services:
       retries: 10
       start_period: 20s
 
+  # --------------------------------------------------- Schema and consumers
+  # The schema is applied by a one-shot container that exits when it is done (ADR M898).
+  # The consumers wait for it. One consumer process per sink (ADR TDFQ, ADR HB8W); each
+  # reads the whole queue through its own group and writes into its own ClickHouse.
+  # Only the Redis queue is implemented. Use URL-safe passwords: they travel inside URLs.
+  schema-minimal:
+    <<: *schema
+    profiles: [minimal]
+    depends_on:
+      clickhouse: { condition: service_healthy }
+    environment: &schema-env
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-kurzhaar}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-kurzhaar_dev}
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        for t in raw api dashboard; do
+          CLICKHOUSE_URL=http://clickhouse:8123 node /app/schema/migrate/src/cli.ts migrate $$t
+        done
+
+  schema-full:
+    <<: *schema
+    profiles: [full]
+    depends_on:
+      clickhouse-raw: { condition: service_healthy }
+      clickhouse-api: { condition: service_healthy }
+      clickhouse-dashboard: { condition: service_healthy }
+    environment: *schema-env
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        CLICKHOUSE_URL=http://clickhouse-raw:8123 node /app/schema/migrate/src/cli.ts migrate raw
+        CLICKHOUSE_URL=http://clickhouse-api:8123 node /app/schema/migrate/src/cli.ts migrate api
+        CLICKHOUSE_URL=http://clickhouse-dashboard:8123 node /app/schema/migrate/src/cli.ts migrate dashboard
+
+  consumer-raw:
+    <<: *consumer
+    profiles: [minimal]
+    depends_on:
+      schema-minimal: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    environment: &consumer-minimal-env
+      KURZHAAR_CONSUMER_SINK: raw
+      KURZHAAR_CONSUMER_LISTEN: 0.0.0.0:9091
+      KURZHAAR_CONSUMER_QUEUE_URL: redis://:${REDIS_PASSWORD:-kurzhaar_dev}@redis:6379
+      KURZHAAR_CONSUMER_CLICKHOUSE_URL: http://${CLICKHOUSE_USER:-kurzhaar}:${CLICKHOUSE_PASSWORD:-kurzhaar_dev}@clickhouse:8123
+      KURZHAAR_CONSUMER_RETENTION_HOURS: ${QUEUE_RETENTION_HOURS:-24}
+
+  consumer-api:
+    <<: *consumer
+    profiles: [minimal]
+    depends_on:
+      schema-minimal: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    environment:
+      <<: *consumer-minimal-env
+      KURZHAAR_CONSUMER_SINK: api
+
+  consumer-dashboard:
+    <<: *consumer
+    profiles: [minimal]
+    depends_on:
+      schema-minimal: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    environment:
+      <<: *consumer-minimal-env
+      KURZHAAR_CONSUMER_SINK: dash
+
+  # With the full profile the consumers are started by queue-redis: run
+  # COMPOSE_PROFILES=full,queue-redis. They read the same Redis and write to their own server.
+  consumer-full-raw:
+    <<: *consumer
+    profiles: [queue-redis]
+    depends_on:
+      schema-full: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    environment: &consumer-full-env
+      KURZHAAR_CONSUMER_SINK: raw
+      KURZHAAR_CONSUMER_LISTEN: 0.0.0.0:9091
+      KURZHAAR_CONSUMER_QUEUE_URL: redis://:${REDIS_PASSWORD:-kurzhaar_dev}@redis:6379
+      KURZHAAR_CONSUMER_CLICKHOUSE_URL: http://${CLICKHOUSE_USER:-kurzhaar}:${CLICKHOUSE_PASSWORD:-kurzhaar_dev}@clickhouse-raw:8123
+      KURZHAAR_CONSUMER_RETENTION_HOURS: ${QUEUE_RETENTION_HOURS:-24}
+
+  consumer-full-api:
+    <<: *consumer
+    profiles: [queue-redis]
+    depends_on:
+      schema-full: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    environment:
+      <<: *consumer-full-env
+      KURZHAAR_CONSUMER_SINK: api
+      KURZHAAR_CONSUMER_CLICKHOUSE_URL: http://${CLICKHOUSE_USER:-kurzhaar}:${CLICKHOUSE_PASSWORD:-kurzhaar_dev}@clickhouse-api:8123
+
+  consumer-full-dashboard:
+    <<: *consumer
+    profiles: [queue-redis]
+    depends_on:
+      schema-full: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    environment:
+      <<: *consumer-full-env
+      KURZHAAR_CONSUMER_SINK: dash
+      KURZHAAR_CONSUMER_CLICKHOUSE_URL: http://${CLICKHOUSE_USER:-kurzhaar}:${CLICKHOUSE_PASSWORD:-kurzhaar_dev}@clickhouse-dashboard:8123
+
   # ------------------------------------------------- Application placeholders
   # NOT IMPLEMENTED YET. No images exist for these services. When they do,
   # uncomment, set the image, and make them depend_on the infrastructure above.
@@ -203,8 +337,6 @@ services:
   #   image: ghcr.io/alexrgb/kurzhaar-collector:TODO
   #   profiles: [minimal, full]
   #   depends_on: { postgres: { condition: service_healthy } }
-  # consumer:       # three consumers of one queue (ADR TDFQ): raw, api, dashboard
-  #   image: ghcr.io/alexrgb/kurzhaar-consumer:TODO
   # public-api:     # public analytics API
   # mcp:            # read-only MCP server
   # stream:         # public WebSocket stream of raw events
