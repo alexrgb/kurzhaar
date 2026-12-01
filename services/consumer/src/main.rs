@@ -18,6 +18,12 @@ async fn main() {
         .json()
         .init();
 
+    // `consumer --healthcheck` asks a running instance on this host for /healthz; images
+    // without curl use it as their container health check.
+    if std::env::args().nth(1).as_deref() == Some("--healthcheck") {
+        std::process::exit(healthcheck());
+    }
+
     // The file path comes from the first argument or KURZHAAR_CONSUMER_CONFIG.
     let path = std::env::args()
         .nth(1)
@@ -112,6 +118,25 @@ fn instance_name() -> String {
     getrandom::fill(&mut random).expect("random bytes");
     let random: String = random.iter().map(|b| format!("{b:02x}")).collect();
     format!("{host}-{}-{random}", std::process::id())
+}
+
+fn healthcheck() -> i32 {
+    use std::io::{Read, Write};
+    let listen =
+        std::env::var("KURZHAAR_CONSUMER_LISTEN").unwrap_or_else(|_| "127.0.0.1:9091".into());
+    let port = listen.rsplit(':').next().unwrap_or("9091");
+    let Ok(mut stream) = std::net::TcpStream::connect(format!("127.0.0.1:{port}")) else {
+        return 1;
+    };
+    let timeout = Some(std::time::Duration::from_secs(3));
+    let _ = stream.set_read_timeout(timeout);
+    let request = "GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    if stream.write_all(request.as_bytes()).is_err() {
+        return 1;
+    }
+    let mut reply = String::new();
+    let _ = stream.read_to_string(&mut reply);
+    i32::from(!reply.starts_with("HTTP/1.1 200"))
 }
 
 fn fail(message: &str) -> ! {

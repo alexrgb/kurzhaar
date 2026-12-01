@@ -137,6 +137,8 @@ jobs:
             echo "== $profiles"
             COMPOSE_PROFILES="$profiles" docker compose config --quiet
           done
+      - name: Build the schema image
+        run: docker build -f deploy/docker/schema.Dockerfile -t kurzhaar-schema:ci .
 
   golden:
     name: Golden dataset (ClickHouse)

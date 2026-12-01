@@ -1,8 +1,8 @@
 # deploy
 
-Docker Compose stack for local development and self-hosting. It currently contains the **infrastructure only** (ClickHouse, Postgres, queue). The application services (collector, consumer, public-api, mcp, stream, admin, dashboard) are not implemented yet; placeholders are commented out at the bottom of `compose/docker-compose.yml`.
+Docker Compose stack for local development and self-hosting. It contains the infrastructure (ClickHouse, Postgres, queue), the one-shot schema migration and the **consumers** (one per sink). The collector, public-api, mcp, stream, admin and dashboard are not implemented as services yet; placeholders are commented out at the bottom of `compose/docker-compose.yml`.
 
-Layout: `compose/` (compose file, `.env.example`, ClickHouse config), `docker/` (Dockerfiles, later), `proxy/` (reverse proxy, later).
+Layout: `compose/` (compose file, `.env.example`, ClickHouse config), `docker/` (Dockerfiles for the Rust services and the schema tool), `proxy/` (reverse proxy, later).
 
 ## Quick start
 
@@ -18,9 +18,9 @@ docker compose up -d --wait
 
 | Profile | Starts | Use it for |
 | --- | --- | --- |
-| `minimal` | 1 ClickHouse (databases `kurzhaar_raw`, `kurzhaar_api`, `kurzhaar_dashboard`), Postgres, Redis | development, small installs |
-| `full` | 3 ClickHouse servers (RAW, API, dashboard; ADR XET8), Postgres. **Add one queue profile.** | production-like setups |
-| `queue-redis` | Redis (Redis Streams) | queue for `full` |
+| `minimal` | 1 ClickHouse (databases `kurzhaar_raw`, `kurzhaar_api`, `kurzhaar_dashboard`), Postgres, Redis, the schema migration and 3 consumers | development, small installs |
+| `full` | 3 ClickHouse servers (RAW, API, dashboard; ADR XET8), Postgres, the schema migration. **Add one queue profile.** | production-like setups |
+| `queue-redis` | Redis (Redis Streams) and, with `full`, the three consumers | queue for `full` |
 | `queue-kafka` | Kafka, single-node KRaft | queue for `full` |
 | `queue-rabbitmq` | RabbitMQ with management UI | queue for `full` |
 
@@ -31,7 +31,7 @@ COMPOSE_PROFILES=full,queue-kafka docker compose up -d --wait
 COMPOSE_PROFILES=full,queue-rabbitmq docker compose up -d --wait
 ```
 
-Use one queue profile at a time (ADR GTN9). Stop with `docker compose down`; add `-v` to also delete all data.
+Use one queue profile at a time (ADR GTN9). Only Redis has consumers so far: with `queue-kafka` or `queue-rabbitmq` the queue and the databases start, but nothing reads the queue until those backends are implemented. Stop with `docker compose down`; add `-v` to also delete all data.
 
 ### ClickHouse on small hosts
 
@@ -153,6 +153,23 @@ Consider Kafka when one or more of these holds (thresholds are judgement, not me
 
 Stay on Redis when the formula gives a few GB or less at your retention and outage target. That covers most installs, and Redis is simpler to run (ADR-GTN9). If you are near a threshold, shorten `retention_hours` first and watch the signals above.
 
+## Schema and consumers
+
+The first `up` builds two images from this repository (`docker/rust.Dockerfile` for the consumer, `docker/schema.Dockerfile` for the schema tool); the Rust build takes a few minutes the first time and is cached after that. Set `KURZHAAR_VERSION` to tag the images.
+
+- **`schema-minimal`** (profile `minimal`) and **`schema-full`** (profile `full`) apply the migrations of `schema/` to the three databases and exit. They are idempotent, so they run on every `up`. A migration whose SQL changed after it was applied stops the container with an error (ADR S22Y).
+- **Consumers** run once per sink: `consumer-raw`, `consumer-api`, `consumer-dashboard` (with `full,queue-redis`: `consumer-full-*`). Each reads the whole Redis stream through its own consumer group (`kz-raw`, `kz-api`, `kz-dash`) and inserts into its own ClickHouse (ADR HB8W). They start after the schema is applied and Redis is healthy.
+- The consumer's own listener (`/healthz`, `/readyz`, `/metrics`, port 9091) is **not published to the host**; read it from inside the network, for example `docker compose exec consumer-raw /usr/local/bin/service --healthcheck` for liveness, or scrape `consumer-raw:9091/metrics` from a monitoring container. `QUEUE_RETENTION_HOURS` (default 24) sets how long acknowledged messages stay in Redis.
+- Passwords are placed inside URLs (`redis://:PASSWORD@redis:6379`, `http://USER:PASSWORD@clickhouse:8123`), so use URL-safe passwords (letters, digits, `-`, `_`).
+
+To try the chain without the collector, add a message to the stream by hand (any envelope of version 1; the same token twice is stored once):
+
+```bash
+docker compose exec redis sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning XADD kurzhaar:events:0 "*" payload "{\"v\":1,\"token\":\"t1\",\"site\":\"acme\",\"received_at\":1,\"session\":\"abc\",\"events\":[{\"ts\":1,\"type\":0,\"url\":\"/\",\"props\":{}}]}" key abc'
+```
+
+(`ts` older than 30 days is removed from the API and dashboard raw tables by their TTL at once; the rollups keep the numbers.)
+
 ## Collector and Postgres
 
 With `KURZHAAR_COLLECTOR_POSTGRES_URL` set, the collector reads its sites and daily salts from Postgres instead of the fixed `sites` list and in-memory salts. Several collectors then share sessions. The admin backend owns the tables; the collector reads two views and writes nothing:
@@ -200,11 +217,11 @@ Named volumes, kept across restarts: `postgres-data`, `clickhouse-data` (minimal
 
 Copy `compose/.env.example` to `compose/.env` (git-ignored). Every variable has a development default in the compose file, so the stack starts without a `.env`, but those defaults are public: **set your own passwords** before exposing any port. The example file documents each variable: image versions, credentials for Postgres, ClickHouse, Redis and RabbitMQ, ports, `REDIS_MAXMEMORY` and `KAFKA_HEAP_OPTS`.
 
-Database schema and migrations are not applied here; the minimal profile only creates the three empty databases, and each `full` server creates its own (`kurzhaar_raw`, `kurzhaar_api`, `kurzhaar_dashboard`). Schema lives in a dedicated package (ADR M898).
+The minimal profile creates the three empty databases and each `full` server creates its own (`kurzhaar_raw`, `kurzhaar_api`, `kurzhaar_dashboard`); the schema is applied by the migration container (see Schema and consumers). Schema lives in a dedicated package (ADR M898). Also read by the consumers: `QUEUE_RETENTION_HOURS` and `KURZHAAR_VERSION`.
 
 ## Health checks
 
-Every service defines one, so `docker compose up --wait` returns only when all are healthy, and `docker compose ps` shows the state. Manual checks:
+Every long-running service defines one (the consumer through `service --healthcheck`), and the one-shot migration containers must exit successfully, so `docker compose up --wait` returns only when all are healthy, and `docker compose ps` shows the state. Manual checks:
 
 ```bash
 curl http://127.0.0.1:8123/ping                       # ClickHouse -> Ok.
