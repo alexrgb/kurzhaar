@@ -141,6 +141,7 @@ Every requirement scenario must be verified by at least one automated test that 
 - Security: key revocation propagation (within 60 seconds), closing of streams for revoked keys, rate limiting of failed attempts, scope and site enforcement.
 - Privacy: inspection of events, queues and logs for IP addresses and raw identify ids; deletion across all three clusters.
 - Visits: the golden dataset gets sessions with gaps of 29 and 31 minutes, a salt rotation, a bounce and a three page visit; the same expectations run for every consumer.
+- Visit rollup: a second golden dataset, `contracts/golden/visits`, with visit ids set: a three page visit, a bounce, a custom event, engaged time, a 29 minute gap, a visit across midnight and a second site; the same numbers in the api and dashboard databases, from batches inserted in any order, and unchanged by a redelivery (REQ-METRICS-C3TZ, REQ-METRICS-R6AA, REQ-METRICS-63R7).
 - Performance: throughput and latency targets (for example 20,000 events per second at the collector) are goals that must be measured on defined hardware before they are claimed.
 
 ## Environments

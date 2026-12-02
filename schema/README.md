@@ -10,6 +10,7 @@ schema/
     events_dimensions.sql  columns added for the consumer (ADR-HB8W) and the larger deduplication window
     traffic_hourly.sql   views, custom events, visitors per hour
     pages_daily.sql, referrers_daily.sql, countries_daily.sql
+    visits.sql           one row per visit: first and last action, entry and exit path, views, custom events, engaged time (ADR-RWB4)
     queries/             read queries over the rollups, shared by all readers
   migrate/         TypeScript tool that renders and applies the templates, and the golden test
 ```
@@ -49,4 +50,8 @@ CLICKHOUSE_URL=http://127.0.0.1:8123 node src/cli.ts migrate api
 
 ## Not done yet
 
-Bounce rate and sessions (need a session-level rollup), rollup rebuild from RAW, the one-off population of the dashboard database, a deletion job for `uid_hash`, and a published image of the migration tool for compose.
+Rollup rebuild from RAW, the one-off population of the dashboard database, a deletion job for `uid_hash`, and a published image of the migration tool for compose.
+
+## Visits
+
+`visits` (api and dashboard) is keyed by site and visit id. Queries `visit_totals`, `entry_pages` and `exit_pages` attribute a visit to the time of its first action and count a bounce as one pageview and no custom event. Duration is last action minus first action plus the engaged time of the latest engagement event. The queries read every visit of the site and filter after merging, so they get slower as a site grows; a time-keyed layout is a later change. Visits are not rebuilt for events inserted before `visits` existed (they have no visit id).

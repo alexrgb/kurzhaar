@@ -1,0 +1,169 @@
+{
+  "description": "Hand-computed from events.ndjson. Times are UTC. Ranges are [from, to). Events carry their visit id (the consumer assigns it). One event has visit id 0 and is not part of any visit.",
+  "rawEventCount": 15,
+  "cases": [
+    {
+      "name": "visit totals, both days",
+      "query": "visit_totals",
+      "params": {
+        "site": "vis",
+        "from": "2026-03-01 00:00:00",
+        "to": "2026-03-03 00:00:00"
+      },
+      "rows": [
+        {
+          "visits": 6,
+          "bounces": 2,
+          "duration_ms": 3598000
+        }
+      ],
+      "note": "durations: 101 620000, 102 8000, 103 30000, 104 1740000, 105 0, 106 1200000"
+    },
+    {
+      "name": "visit totals, first day",
+      "query": "visit_totals",
+      "params": {
+        "site": "vis",
+        "from": "2026-03-01 00:00:00",
+        "to": "2026-03-02 00:00:00"
+      },
+      "rows": [
+        {
+          "visits": 5,
+          "bounces": 1,
+          "duration_ms": 3598000
+        }
+      ],
+      "note": "visit 106 starts at 23:50 and belongs to the first day although it ends on the second"
+    },
+    {
+      "name": "visit totals, second day",
+      "query": "visit_totals",
+      "params": {
+        "site": "vis",
+        "from": "2026-03-02 00:00:00",
+        "to": "2026-03-03 00:00:00"
+      },
+      "rows": [
+        {
+          "visits": 1,
+          "bounces": 1,
+          "duration_ms": 0
+        }
+      ]
+    },
+    {
+      "name": "visit totals, other site is isolated",
+      "query": "visit_totals",
+      "params": {
+        "site": "vis2",
+        "from": "2026-03-01 00:00:00",
+        "to": "2026-03-03 00:00:00"
+      },
+      "rows": [
+        {
+          "visits": 1,
+          "bounces": 1,
+          "duration_ms": 0
+        }
+      ]
+    },
+    {
+      "name": "visit totals, unknown site",
+      "query": "visit_totals",
+      "params": {
+        "site": "nobody",
+        "from": "2026-03-01 00:00:00",
+        "to": "2026-03-03 00:00:00"
+      },
+      "rows": [
+        {
+          "visits": 0,
+          "bounces": 0,
+          "duration_ms": 0
+        }
+      ]
+    },
+    {
+      "name": "entry pages",
+      "query": "entry_pages",
+      "params": {
+        "site": "vis",
+        "from": "2026-03-01 00:00:00",
+        "to": "2026-03-03 00:00:00",
+        "limit": 10
+      },
+      "rows": [
+        {
+          "path": "/a",
+          "visits": 3,
+          "bounces": 1
+        },
+        {
+          "path": "/b",
+          "visits": 1,
+          "bounces": 0
+        },
+        {
+          "path": "/c",
+          "visits": 1,
+          "bounces": 1
+        },
+        {
+          "path": "/x",
+          "visits": 1,
+          "bounces": 0
+        }
+      ]
+    },
+    {
+      "name": "entry pages respect limit",
+      "query": "entry_pages",
+      "params": {
+        "site": "vis",
+        "from": "2026-03-01 00:00:00",
+        "to": "2026-03-03 00:00:00",
+        "limit": 1
+      },
+      "rows": [
+        {
+          "path": "/a",
+          "visits": 3,
+          "bounces": 1
+        }
+      ]
+    },
+    {
+      "name": "exit pages",
+      "query": "exit_pages",
+      "params": {
+        "site": "vis",
+        "from": "2026-03-01 00:00:00",
+        "to": "2026-03-03 00:00:00",
+        "limit": 10
+      },
+      "rows": [
+        {
+          "path": "/a",
+          "visits": 2,
+          "bounces": 1
+        },
+        {
+          "path": "/c",
+          "visits": 2,
+          "bounces": 1
+        },
+        {
+          "path": "/b",
+          "visits": 1,
+          "bounces": 0
+        },
+        {
+          "path": "/y",
+          "visits": 1,
+          "bounces": 0
+        }
+      ]
+    }
+  ]
+}
