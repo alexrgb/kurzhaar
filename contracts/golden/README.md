@@ -12,3 +12,4 @@ The runner is `schema/migrate/test/golden.test.ts`. It needs a ClickHouse server
 ## Datasets
 
 - `basic`: two sites, boundaries to catch off-by-one errors (hour and day edges, a session that spans two days, direct and internal referrers, custom and identify events).
+- `visits`: events with visit ids set: a three page visit inserted out of time order, a bounce with engaged time, a custom event, a 29 minute gap, a visit that crosses midnight, an event without a visit id and a second site. Only the visit queries (`visit_totals`, `entry_pages`, `exit_pages`) run on it.
