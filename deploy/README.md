@@ -138,7 +138,7 @@ The consumer's own lag and oldest-pending metrics are specified in REQ-INGEST-45
 
 ### When to move to Kafka
 
-**Kafka support is planned, not shipped.** ADR-GTN9 makes the queue selectable and names Kafka for large installs, and the `queue-kafka` compose profile starts a single development broker, but neither the collector nor the consumer has a Kafka backend, and ADR-AYWJ describes how it will work. Do not plan a production move around a date. Today Redis Streams is the only supported queue besides the in-memory development one. Moving between queues will need the old queue drained first, as for a shard-count change.
+**Kafka support is not complete.** The collector can write to Kafka (below), but the consumer cannot read from it yet, so events written to Kafka are not delivered to ClickHouse. ADR-AYWJ describes the whole design. Do not plan a production move around a date. Today Redis Streams is the only queue that works end to end. Moving between queues will need the old queue drained first, as for a shard-count change.
 
 Consider Kafka when one or more of these holds (thresholds are judgement, not measured limits):
 
@@ -152,6 +152,29 @@ Consider Kafka when one or more of these holds (thresholds are judgement, not me
 | You need the queue itself replicated and partitioned | Redis here is a single instance (Sentinel at most) |
 
 Stay on Redis when the formula gives a few GB or less at your retention and outage target. That covers most installs, and Redis is simpler to run (ADR-GTN9). If you are near a threshold, shorten `retention_hours` first and watch the signals above.
+
+## Queue: Kafka (collector only, so far)
+
+Set `KURZHAAR_COLLECTOR_QUEUE=kafka` and `KURZHAAR_COLLECTOR_QUEUE_URL`, read from the environment only: `kafka://[user:password@]host:port[,host:port]`, or `kafkas://` for TLS with the server certificate verified. A user selects SASL; `KURZHAAR_COLLECTOR_QUEUE_SASL_MECHANISM` is `SCRAM-SHA-512` (default), `SCRAM-SHA-256` or `PLAIN`. Percent-encode `@`, `:`, `/` and `%` in the user name and password. `KURZHAAR_COLLECTOR_QUEUE_TOPIC` defaults to `kurzhaar.events`; `queue_shards` is ignored.
+
+**Create the topic yourself**; Kurzhaar never creates or alters topics, and the collector is not ready while the topic is missing. For a production cluster:
+
+```bash
+kafka-topics.sh --bootstrap-server BROKER:9092 --create --topic kurzhaar.events --partitions 6 --replication-factor 3 --config min.insync.replicas=2 --config retention.ms=604800000
+```
+
+The collector writes with `acks=all` and an idempotent producer and answers 202 only after the cluster has acknowledged the record, within two seconds. How durable that is depends on the replication factor and `min.insync.replicas`. Kafka removes records by `retention.ms` whether or not they were read, so set it well above the longest consumer outage you accept. Adding partitions moves sessions between partitions, so drain the topic first.
+
+ACLs (ADR-AYWJ):
+
+| Component | Resource | Operations |
+| --- | --- | --- |
+| Collector | topic `kurzhaar.events` | `Write`, `Describe` |
+| Consumer (when it ships) | topic `kurzhaar.events` | `Read`, `Describe` |
+| Consumer (when it ships) | group `kz-<sink>` | `Read` |
+| Consumer (when it ships) | topic `kurzhaar.dead.<sink>` | `Write`, `Describe` |
+
+The idempotent producer needs no extra ACL on Kafka 3.0 and later brokers when the collector has `Write` on the topic. TLS and SASL against a real broker are not covered by the tests.
 
 ## Schema and consumers
 

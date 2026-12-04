@@ -27,4 +27,6 @@ swift build    # iOS SDK placeholder through the root Package.swift
 oxispec check  # documentation checks
 ```
 
+The Rust build compiles librdkafka and OpenSSL and needs a C and C++ compiler, make and perl. librdkafka cannot be built in a path that contains spaces: set `CARGO_TARGET_DIR` to a directory without them.
+
 The protocol vectors in `contracts/protocol/vectors.json` are run by both the TypeScript and the Rust decoder.

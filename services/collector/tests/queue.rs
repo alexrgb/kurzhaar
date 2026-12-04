@@ -140,3 +140,27 @@ fn queue_url_in_the_file_is_refused() {
     .unwrap();
     assert!(!format!("{c:?}").contains("secret"));
 }
+
+// verifies: REQ-QUEUE-JKGV.S3 (kafka without a URL stops the start and names the setting)
+#[test]
+fn kafka_without_a_url_is_refused() {
+    let e = Config::load(None, env_of(&[("QUEUE", "kafka")])).unwrap_err();
+    assert!(e.contains("KURZHAAR_COLLECTOR_QUEUE_URL"), "{e}");
+}
+
+// verifies: REQ-QUEUE-12SP.S1 (the password is not in the debug output of the configuration)
+#[test]
+fn kafka_is_accepted_and_its_password_is_hidden() {
+    let c = Config::load(
+        None,
+        env_of(&[
+            ("QUEUE", "kafka"),
+            ("QUEUE_URL", "kafka://u:hunter2@host:9092"),
+        ]),
+    )
+    .unwrap();
+    assert_eq!(c.queue_topic, "kurzhaar.events");
+    assert!(!format!("{c:?}").contains("hunter2"));
+    let e = Config::load(None, env_of(&[("QUEUE_SASL_MECHANISM", "NTLM")])).unwrap_err();
+    assert!(e.contains("SCRAM-SHA-512"), "{e}");
+}

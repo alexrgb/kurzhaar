@@ -42,6 +42,14 @@ async fn main() {
             Ok(q) => Arc::new(q),
             Err(e) => fail(&e.to_string()),
         },
+        ("kafka", Some(url)) => match kurzhaar_queue::kafka::KafkaQueue::new(
+            url.expose(),
+            &config.queue_topic,
+            &config.queue_sasl_mechanism,
+        ) {
+            Ok(q) => Arc::new(q),
+            Err(e) => fail(&e.to_string()),
+        },
         _ => {
             tracing::warn!(
                 "using the in-memory queue: accepted batches are not delivered anywhere"
