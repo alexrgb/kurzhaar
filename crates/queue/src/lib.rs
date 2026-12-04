@@ -3,6 +3,7 @@
 //! The trait moves opaque bytes and a partition key; the envelope that goes through it belongs to
 //! the collector (ADR-K8N9).
 
+pub mod kafka;
 pub mod redis;
 pub mod redis_consumer;
 

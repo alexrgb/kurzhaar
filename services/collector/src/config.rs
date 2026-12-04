@@ -53,7 +53,7 @@ pub struct Config {
     pub detector_cache_seconds: u64,
     /// MMDB country database; unset means events carry no country (REQ-COLLECT-82NX).
     pub country_db: Option<String>,
-    /// Queue backend: `memory` or `redis` (REQ-QUEUE-BMGT).
+    /// Queue backend: `memory`, `redis` or `kafka` (REQ-QUEUE-BMGT).
     pub queue: String,
     /// Connection string of the queue. Environment only (REQ-QUEUE-754R).
     pub queue_url: Option<Secret>,
@@ -61,6 +61,10 @@ pub struct Config {
     pub queue_shards: u32,
     /// Prefix of the stream names.
     pub queue_stream_prefix: String,
+    /// Kafka topic the batches are written to; the operator creates it (ADR-AYWJ).
+    pub queue_topic: String,
+    /// SASL mechanism for a Kafka URL with a user: PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512.
+    pub queue_sasl_mechanism: String,
     /// Postgres connection string for the site registry and salts. Environment only
     /// (REQ-COLLECT-Y61T); without it the fixed `sites` list and in-memory salts are used.
     pub postgres_url: Option<Secret>,
@@ -92,6 +96,8 @@ impl Default for Config {
             queue_url: None,
             queue_shards: 1,
             queue_stream_prefix: "kurzhaar:events".into(),
+            queue_topic: "kurzhaar.events".into(),
+            queue_sasl_mechanism: "SCRAM-SHA-512".into(),
             postgres_url: None,
             postgres_tls: false,
             registry_refresh_seconds: 60,
@@ -160,6 +166,12 @@ impl Config {
         if let Some(v) = get("QUEUE_STREAM_PREFIX") {
             c.queue_stream_prefix = v;
         }
+        if let Some(v) = get("QUEUE_TOPIC") {
+            c.queue_topic = v;
+        }
+        if let Some(v) = get("QUEUE_SASL_MECHANISM") {
+            c.queue_sasl_mechanism = v;
+        }
         if let Some(v) = get("POSTGRES_URL") {
             c.postgres_url = Some(Secret(v)).filter(|v| !v.0.is_empty());
         }
@@ -189,14 +201,14 @@ impl Config {
         self.trusted()?;
         match self.queue.as_str() {
             "memory" => {}
-            "redis" => {
+            name @ ("redis" | "kafka") => {
                 if self.queue_url.is_none() {
-                    return Err("queue `redis` needs KURZHAAR_COLLECTOR_QUEUE_URL".into());
+                    return Err(format!("queue `{name}` needs KURZHAAR_COLLECTOR_QUEUE_URL"));
                 }
             }
             other => {
                 return Err(format!(
-                    "unknown queue `{other}`; known names: memory, redis"
+                    "unknown queue `{other}`; known names: memory, redis, kafka"
                 ))
             }
         }
@@ -205,6 +217,15 @@ impl Config {
         }
         if self.queue_stream_prefix.is_empty() {
             return Err("queue_stream_prefix must not be empty".into());
+        }
+        if self.queue_topic.is_empty() {
+            return Err("queue_topic must not be empty".into());
+        }
+        if !kurzhaar_queue::kafka::SASL_MECHANISMS.contains(&self.queue_sasl_mechanism.as_str()) {
+            return Err(format!(
+                "queue_sasl_mechanism must be one of {}",
+                kurzhaar_queue::kafka::SASL_MECHANISMS.join(", ")
+            ));
         }
         if !(1..=60).contains(&self.registry_refresh_seconds) {
             return Err("registry_refresh_seconds must be between 1 and 60".into());
