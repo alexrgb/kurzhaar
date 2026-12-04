@@ -4,6 +4,8 @@
 //! the collector (ADR-K8N9).
 
 pub mod kafka;
+pub mod kafka_consumer;
+mod offsets;
 pub mod redis;
 pub mod redis_consumer;
 

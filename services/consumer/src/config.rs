@@ -40,6 +40,10 @@ pub struct Config {
     pub queue_url: Option<Secret>,
     pub queue_shards: u32,
     pub queue_stream_prefix: String,
+    /// Kafka topic the collector writes to (ADR-AYWJ).
+    pub queue_topic: String,
+    /// SASL mechanism for a Kafka URL with a user: PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512.
+    pub queue_sasl_mechanism: String,
     /// `clickhouse` or `discard` (development only: it keeps nothing).
     pub store: String,
     /// Environment only.
@@ -67,6 +71,8 @@ impl Default for Config {
             queue_url: None,
             queue_shards: 1,
             queue_stream_prefix: "kurzhaar:events".into(),
+            queue_topic: "kurzhaar.events".into(),
+            queue_sasl_mechanism: "SCRAM-SHA-512".into(),
             store: "clickhouse".into(),
             clickhouse_url: None,
             clickhouse_database: None,
@@ -118,6 +124,12 @@ impl Config {
         if let Some(v) = get("QUEUE_STREAM_PREFIX") {
             c.queue_stream_prefix = v;
         }
+        if let Some(v) = get("QUEUE_TOPIC") {
+            c.queue_topic = v;
+        }
+        if let Some(v) = get("QUEUE_SASL_MECHANISM") {
+            c.queue_sasl_mechanism = v;
+        }
         if let Some(v) = get("STORE") {
             c.store = v;
         }
@@ -157,10 +169,19 @@ impl Config {
         self.listen
             .parse::<SocketAddr>()
             .map_err(|e| format!("listen `{}`: {e}", self.listen))?;
-        if self.queue != "redis" {
+        if !matches!(self.queue.as_str(), "redis" | "kafka") {
             return Err(format!(
-                "unknown queue `{}`; known names: redis",
+                "unknown queue `{}`; known names: redis, kafka",
                 self.queue
+            ));
+        }
+        if self.queue_topic.is_empty() {
+            return Err("queue_topic must not be empty".into());
+        }
+        if !kurzhaar_queue::kafka::SASL_MECHANISMS.contains(&self.queue_sasl_mechanism.as_str()) {
+            return Err(format!(
+                "queue_sasl_mechanism must be one of {}",
+                kurzhaar_queue::kafka::SASL_MECHANISMS.join(", ")
             ));
         }
         if self.queue_url.is_none() {
@@ -244,6 +265,11 @@ impl Config {
 
     pub fn dead_stream(&self) -> String {
         format!("kurzhaar:dead:{}", self.sink)
+    }
+
+    /// The Kafka topic for records this sink sets aside; the operator creates it.
+    pub fn dead_topic(&self) -> String {
+        format!("kurzhaar.dead.{}", self.sink)
     }
 }
 

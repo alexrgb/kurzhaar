@@ -113,3 +113,19 @@ fn a_bad_clickhouse_url_stops_the_start_without_quoting_it() {
         assert!(!err.contains("pw"), "{err}");
     }
 }
+
+// verifies: REQ-QUEUE-BMGT.S1 (kafka is accepted by the consumer with a URL; each sink has its dead-letter topic)
+#[test]
+fn kafka_can_be_selected() {
+    let c = Config::load(None, |k| match k {
+        "KURZHAAR_CONSUMER_SINK" => Some("dash".into()),
+        "KURZHAAR_CONSUMER_QUEUE" => Some("kafka".into()),
+        "KURZHAAR_CONSUMER_QUEUE_URL" => Some("kafka://u:hunter2@host:9092".into()),
+        "KURZHAAR_CONSUMER_STORE" => Some("discard".into()),
+        _ => None,
+    })
+    .unwrap();
+    assert_eq!(c.queue_topic, "kurzhaar.events");
+    assert_eq!(c.dead_topic(), "kurzhaar.dead.dash");
+    assert!(!format!("{c:?}").contains("hunter2"));
+}
