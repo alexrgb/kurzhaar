@@ -138,7 +138,7 @@ The consumer's own lag and oldest-pending metrics are specified in REQ-INGEST-45
 
 ### When to move to Kafka
 
-**Kafka support is planned, not shipped.** ADR-GTN9 makes the queue selectable and names Kafka for large installs, and the `queue-kafka` compose profile starts a single development broker, but neither the collector nor the consumer has a Kafka backend, and a separate ADR will decide how it works. Do not plan a production move around a date. Today Redis Streams is the only supported queue besides the in-memory development one. Moving between queues will need the old queue drained first, as for a shard-count change.
+**Kafka support is planned, not shipped.** ADR-GTN9 makes the queue selectable and names Kafka for large installs, and the `queue-kafka` compose profile starts a single development broker, but neither the collector nor the consumer has a Kafka backend, and ADR-AYWJ describes how it will work. Do not plan a production move around a date. Today Redis Streams is the only supported queue besides the in-memory development one. Moving between queues will need the old queue drained first, as for a shard-count change.
 
 Consider Kafka when one or more of these holds (thresholds are judgement, not measured limits):
 
