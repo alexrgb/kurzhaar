@@ -138,7 +138,7 @@ The consumer's own lag and oldest-pending metrics are specified in REQ-INGEST-45
 
 ### When to move to Kafka
 
-**Kafka support is not complete.** The collector can write to Kafka (below), but the consumer cannot read from it yet, so events written to Kafka are not delivered to ClickHouse. ADR-AYWJ describes the whole design. Do not plan a production move around a date. Today Redis Streams is the only queue that works end to end. Moving between queues will need the old queue drained first, as for a shard-count change.
+**Kafka support is new.** The collector and the consumer both work with Kafka (below), but the compose file does not start consumers for it yet, and it has been tested only against a single plaintext broker. ADR-AYWJ describes the design. Redis Streams is the queue that is covered by compose. Moving between queues will need the old queue drained first, as for a shard-count change.
 
 Consider Kafka when one or more of these holds (thresholds are judgement, not measured limits):
 
@@ -153,7 +153,7 @@ Consider Kafka when one or more of these holds (thresholds are judgement, not me
 
 Stay on Redis when the formula gives a few GB or less at your retention and outage target. That covers most installs, and Redis is simpler to run (ADR-GTN9). If you are near a threshold, shorten `retention_hours` first and watch the signals above.
 
-## Queue: Kafka (collector only, so far)
+## Queue: Kafka
 
 Set `KURZHAAR_COLLECTOR_QUEUE=kafka` and `KURZHAAR_COLLECTOR_QUEUE_URL`, read from the environment only: `kafka://[user:password@]host:port[,host:port]`, or `kafkas://` for TLS with the server certificate verified. A user selects SASL; `KURZHAAR_COLLECTOR_QUEUE_SASL_MECHANISM` is `SCRAM-SHA-512` (default), `SCRAM-SHA-256` or `PLAIN`. Percent-encode `@`, `:`, `/` and `%` in the user name and password. `KURZHAAR_COLLECTOR_QUEUE_TOPIC` defaults to `kurzhaar.events`; `queue_shards` is ignored.
 
@@ -170,9 +170,13 @@ ACLs (ADR-AYWJ):
 | Component | Resource | Operations |
 | --- | --- | --- |
 | Collector | topic `kurzhaar.events` | `Write`, `Describe` |
-| Consumer (when it ships) | topic `kurzhaar.events` | `Read`, `Describe` |
-| Consumer (when it ships) | group `kz-<sink>` | `Read` |
-| Consumer (when it ships) | topic `kurzhaar.dead.<sink>` | `Write`, `Describe` |
+| Consumer | topic `kurzhaar.events` | `Read`, `Describe` |
+| Consumer | group `kz-<sink>` | `Read` |
+| Consumer | topic `kurzhaar.dead.<sink>` | `Write`, `Describe` |
+
+**Consumers.** Set `KURZHAAR_CONSUMER_QUEUE=kafka` and `KURZHAAR_CONSUMER_QUEUE_URL` (same form as the collector's), with `KURZHAAR_CONSUMER_QUEUE_TOPIC` and `KURZHAAR_CONSUMER_QUEUE_SASL_MECHANISM` as above. Create one dead-letter topic per sink before starting: `kurzhaar.dead.raw`, `kurzhaar.dead.api`, `kurzhaar.dead.dash`; each record keeps the original bytes and carries `reason` and `source` headers. Each sink is a consumer group (`kz-raw`, `kz-api`, `kz-dash`); more instances of a sink share the partitions, so instances beyond the partition count are idle. Offsets are committed only after the insert, up to the first unfinished record. A failed record is tried again after a few seconds. `KURZHAAR_CONSUMER_RETENTION_HOURS` and `queue_shards` have no effect: set `retention.ms` on the topic.
+
+Watch the consumer's `lag`, `pending` and `oldest_pending_age_ms` metrics; a lag older than the topic retention means lost events.
 
 The idempotent producer needs no extra ACL on Kafka 3.0 and later brokers when the collector has `Write` on the topic. TLS and SASL against a real broker are not covered by the tests.
 

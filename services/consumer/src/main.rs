@@ -3,8 +3,9 @@ use kurzhaar_consumer::config::Config;
 use kurzhaar_consumer::metrics::Metrics;
 use kurzhaar_consumer::runner::{self, Settings};
 use kurzhaar_consumer::store::{DiscardStore, Store};
+use kurzhaar_queue::kafka_consumer::{KafkaConsumer, KafkaConsumerConfig};
 use kurzhaar_queue::redis_consumer::{ConsumerConfig, RedisConsumer};
-use kurzhaar_queue::Consumer;
+use kurzhaar_queue::{Consumer, QueueError};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -57,18 +58,8 @@ async fn main() {
         }
     };
     let url = config.queue_url.as_ref().expect("validated").expose();
-    let consumer: Arc<dyn Consumer> = match RedisConsumer::new(
-        url,
-        ConsumerConfig {
-            prefix: config.queue_stream_prefix.clone(),
-            shards: config.queue_shards,
-            group: config.group(),
-            consumer: instance_name(),
-            dead_stream: config.dead_stream(),
-            claim_idle: kurzhaar_queue::redis_consumer::CLAIM_IDLE,
-        },
-    ) {
-        Ok(c) => Arc::new(c),
+    let consumer: Arc<dyn Consumer> = match queue(&config, url) {
+        Ok(c) => c,
         Err(e) => fail(&e.to_string()),
     };
 
@@ -109,6 +100,35 @@ async fn main() {
     tracing::info!("stopping: finishing the inserts in flight");
     let _ = stop_tx.send(true);
     let _ = work.await;
+}
+
+fn queue(config: &Config, url: &str) -> Result<Arc<dyn Consumer>, QueueError> {
+    if config.queue == "kafka" {
+        let consumer = KafkaConsumer::new(
+            url,
+            KafkaConsumerConfig {
+                topic: config.queue_topic.clone(),
+                group: config.group(),
+                dead_topic: config.dead_topic(),
+                sasl_mechanism: config.queue_sasl_mechanism.clone(),
+                max_unacked: config.max_unacked,
+                redeliver_after: kurzhaar_queue::kafka_consumer::REDELIVER_AFTER,
+            },
+        )?;
+        return Ok(Arc::new(consumer));
+    }
+    let consumer = RedisConsumer::new(
+        url,
+        ConsumerConfig {
+            prefix: config.queue_stream_prefix.clone(),
+            shards: config.queue_shards,
+            group: config.group(),
+            consumer: instance_name(),
+            dead_stream: config.dead_stream(),
+            claim_idle: kurzhaar_queue::redis_consumer::CLAIM_IDLE,
+        },
+    )?;
+    Ok(Arc::new(consumer))
 }
 
 /// Host, process id and a random part, so two instances never share a name (ADR-HB8W).
