@@ -113,7 +113,20 @@ jobs:
           --health-interval 10s
           --health-timeout 10s
           --health-retries 20
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: kz
+          RABBITMQ_DEFAULT_PASS: pw
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 20
     env:
+      KURZHAAR_TEST_RABBITMQ_URL: amqp://kz:pw@127.0.0.1:5672/%2f
       KURZHAAR_TEST_KAFKA_URL: kafka://127.0.0.1:9092
       KURZHAAR_TEST_POSTGRES_URL: postgres://postgres:pw@127.0.0.1:5432/postgres
       KURZHAAR_TEST_REDIS_URL: redis://127.0.0.1:6379

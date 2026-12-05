@@ -182,6 +182,26 @@ Watch the consumer's `lag`, `pending` and `oldest_pending_age_ms` metrics; a lag
 
 The idempotent producer needs no extra ACL on Kafka 3.0 and later brokers when the collector has `Write` on the topic. TLS and SASL against a real broker are not covered by the tests.
 
+## Queue: RabbitMQ (collector only, so far)
+
+**RabbitMQ support is not complete.** The collector can publish to RabbitMQ, but the consumer cannot read from it yet, so events stay in the queues. ADR-P57F describes the whole design.
+
+Set `KURZHAAR_COLLECTOR_QUEUE=rabbitmq` and `KURZHAAR_COLLECTOR_QUEUE_URL`, read from the environment only: `amqp://user:password@host:5672/%2f`, or `amqps://` for TLS with the server certificate verified (`%2f` is the default virtual host; percent-encode special characters in the password). `KURZHAAR_COLLECTOR_QUEUE_EXCHANGE` defaults to `kurzhaar.events`; `KURZHAAR_COLLECTOR_QUEUE_REQUIRED_QUEUES` defaults to `kz.raw,kz.api,kz.dash`.
+
+**Declare the topology yourself**; Kurzhaar never declares exchanges, queues or policies. [`compose/rabbitmq/definitions.json`](compose/rabbitmq/definitions.json) holds the fanout exchange, a quorum queue with a single active consumer per sink, the bindings, the dead-letter queues and a policy that removes the delivery limit (without it RabbitMQ 4 can drop a message that is redelivered many times). It is for the default virtual host; import it with `rabbitmqctl import_definitions definitions.json` or in the management UI.
+
+The collector answers 202 only after the broker has confirmed the publish, within two seconds. It is not ready, and answers 503, while a required queue is missing. **It cannot see a missing binding**: a queue that exists but is not bound to the exchange silently receives nothing while the others do.
+
+Permissions for the collector's account:
+
+```bash
+rabbitmqctl set_permissions -p / kurzhaar_collector '^$' '^(kurzhaar\.events|kz\.(raw|api|dash))$' '^$'
+```
+
+It may configure nothing and read nothing. Write on the exchange lets it publish; write on the three queue names is only there so that it may check that they exist.
+
+TLS against a real broker and a RabbitMQ cluster are not covered by the tests.
+
 ## Schema and consumers
 
 The first `up` builds two images from this repository (`docker/rust.Dockerfile` for the consumer, `docker/schema.Dockerfile` for the schema tool); the Rust build takes a few minutes the first time and is cached after that. Set `KURZHAAR_VERSION` to tag the images.

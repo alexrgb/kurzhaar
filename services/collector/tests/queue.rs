@@ -164,3 +164,51 @@ fn kafka_is_accepted_and_its_password_is_hidden() {
     let e = Config::load(None, env_of(&[("QUEUE_SASL_MECHANISM", "NTLM")])).unwrap_err();
     assert!(e.contains("SCRAM-SHA-512"), "{e}");
 }
+
+// verifies: REQ-QUEUE-A66Y.S4 (rabbitmq without a URL stops the start and names the setting)
+#[test]
+fn rabbitmq_without_a_url_is_refused() {
+    let e = Config::load(None, env_of(&[("QUEUE", "rabbitmq")])).unwrap_err();
+    assert!(e.contains("KURZHAAR_COLLECTOR_QUEUE_URL"), "{e}");
+}
+
+// verifies: REQ-QUEUE-H0KY.S1 (the password is not in the debug output of the configuration)
+#[test]
+fn rabbitmq_is_accepted_with_its_default_queues() {
+    let c = Config::load(
+        None,
+        env_of(&[
+            ("QUEUE", "rabbitmq"),
+            ("QUEUE_URL", "amqp://u:hunter2@host:5672/%2f"),
+        ]),
+    )
+    .unwrap();
+    assert_eq!(c.queue_exchange, "kurzhaar.events");
+    assert_eq!(c.queue_required_queues, ["kz.raw", "kz.api", "kz.dash"]);
+    assert!(!format!("{c:?}").contains("hunter2"));
+    let e = Config::load(None, env_of(&[("QUEUE_REQUIRED_QUEUES", " ")])).unwrap_err();
+    assert!(e.contains("queue_required_queues"), "{e}");
+}
+
+// verifies: REQ-QUEUE-FT7W.S2 (the shipped definitions file declares what the collector expects by default)
+#[test]
+fn the_definitions_file_matches_the_defaults() {
+    let d: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../deploy/compose/rabbitmq/definitions.json"
+    ))
+    .unwrap();
+    let c = Config::default();
+    for queue in &c.queue_required_queues {
+        let declared = d["queues"].as_array().unwrap().iter().any(|q| {
+            q["name"] == queue.as_str()
+                && q["arguments"]["x-queue-type"] == "quorum"
+                && q["arguments"]["x-single-active-consumer"] == true
+        });
+        assert!(declared, "{queue}");
+        let bound = d["bindings"].as_array().unwrap().iter().any(|b| {
+            b["source"] == c.queue_exchange.as_str() && b["destination"] == queue.as_str()
+        });
+        assert!(bound, "{queue}");
+    }
+    assert_eq!(d["policies"][0]["definition"]["delivery-limit"], -1);
+}

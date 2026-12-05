@@ -53,7 +53,7 @@ pub struct Config {
     pub detector_cache_seconds: u64,
     /// MMDB country database; unset means events carry no country (REQ-COLLECT-82NX).
     pub country_db: Option<String>,
-    /// Queue backend: `memory`, `redis` or `kafka` (REQ-QUEUE-BMGT).
+    /// Queue backend: `memory`, `redis`, `kafka` or `rabbitmq` (REQ-QUEUE-BMGT).
     pub queue: String,
     /// Connection string of the queue. Environment only (REQ-QUEUE-754R).
     pub queue_url: Option<Secret>,
@@ -65,6 +65,10 @@ pub struct Config {
     pub queue_topic: String,
     /// SASL mechanism for a Kafka URL with a user: PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512.
     pub queue_sasl_mechanism: String,
+    /// RabbitMQ fanout exchange the batches are published to; the operator declares it (ADR-P57F).
+    pub queue_exchange: String,
+    /// RabbitMQ queues that must exist before batches are accepted (REQ-QUEUE-FT7W).
+    pub queue_required_queues: Vec<String>,
     /// Postgres connection string for the site registry and salts. Environment only
     /// (REQ-COLLECT-Y61T); without it the fixed `sites` list and in-memory salts are used.
     pub postgres_url: Option<Secret>,
@@ -98,6 +102,8 @@ impl Default for Config {
             queue_stream_prefix: "kurzhaar:events".into(),
             queue_topic: "kurzhaar.events".into(),
             queue_sasl_mechanism: "SCRAM-SHA-512".into(),
+            queue_exchange: "kurzhaar.events".into(),
+            queue_required_queues: vec!["kz.raw".into(), "kz.api".into(), "kz.dash".into()],
             postgres_url: None,
             postgres_tls: false,
             registry_refresh_seconds: 60,
@@ -172,6 +178,12 @@ impl Config {
         if let Some(v) = get("QUEUE_SASL_MECHANISM") {
             c.queue_sasl_mechanism = v;
         }
+        if let Some(v) = get("QUEUE_EXCHANGE") {
+            c.queue_exchange = v;
+        }
+        if let Some(v) = get("QUEUE_REQUIRED_QUEUES") {
+            c.queue_required_queues = list(&v);
+        }
         if let Some(v) = get("POSTGRES_URL") {
             c.postgres_url = Some(Secret(v)).filter(|v| !v.0.is_empty());
         }
@@ -201,14 +213,14 @@ impl Config {
         self.trusted()?;
         match self.queue.as_str() {
             "memory" => {}
-            name @ ("redis" | "kafka") => {
+            name @ ("redis" | "kafka" | "rabbitmq") => {
                 if self.queue_url.is_none() {
                     return Err(format!("queue `{name}` needs KURZHAAR_COLLECTOR_QUEUE_URL"));
                 }
             }
             other => {
                 return Err(format!(
-                    "unknown queue `{other}`; known names: memory, redis, kafka"
+                    "unknown queue `{other}`; known names: memory, redis, kafka, rabbitmq"
                 ))
             }
         }
@@ -217,6 +229,12 @@ impl Config {
         }
         if self.queue_stream_prefix.is_empty() {
             return Err("queue_stream_prefix must not be empty".into());
+        }
+        if self.queue_exchange.is_empty() {
+            return Err("queue_exchange must not be empty".into());
+        }
+        if self.queue_required_queues.is_empty() {
+            return Err("queue_required_queues must name at least one queue".into());
         }
         if self.queue_topic.is_empty() {
             return Err("queue_topic must not be empty".into());
