@@ -82,7 +82,10 @@ fn row(env: &Envelope, e: &Event) -> EventRow {
         referrer: e.referrer.clone().unwrap_or_default(),
         country: env.country.clone().unwrap_or_default(),
         session_hash: env.session.clone(),
-        uid_hash: env.identity.clone().unwrap_or_default(),
+        // spec: REQ-PRIVACY-4P6B
+        // Left empty until the collector sends a keyed hash: a message from an earlier build
+        // carries the id as sent (RISK-Q04R).
+        uid_hash: String::new(),
         screen: env.screen.clone().unwrap_or_default(),
         lang: env.lang.clone().unwrap_or_default(),
         props: e

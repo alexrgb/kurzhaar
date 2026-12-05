@@ -659,3 +659,21 @@ async fn the_age_does_not_change_the_token() {
     assert_eq!(q[0]["token"], q[1]["token"]);
     assert_eq!(q[1]["token"], q[2]["token"]);
 }
+
+// verifies: REQ-PRIVACY-4P6B.S2 (without a per-site secret the identify id does not reach the queue)
+#[tokio::test]
+async fn the_identify_id_does_not_reach_the_queue() {
+    let r = rig();
+    let body = "v::1|k::abc|i::jane%40example.com\nts::1000|y::2|p.plan::pro\nd::1|u::/";
+    let (status, _, _) = send(&r, post(body, "192.0.2.7")).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let messages = r.queue.messages();
+    assert_eq!(messages.len(), 1);
+    let text = String::from_utf8(messages[0].payload.clone()).unwrap();
+    assert!(!text.contains("jane"), "{text}");
+    let message = &queued(&r)[0];
+    assert!(message["identity"].is_null());
+    // The identify event itself and its traits are kept.
+    assert_eq!(message["events"][0]["type"], 2);
+    assert_eq!(message["events"][0]["props"]["plan"], "pro");
+}

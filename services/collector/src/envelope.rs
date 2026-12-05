@@ -117,7 +117,10 @@ pub fn build(
         tz_offset: batch.tz_offset,
         screen: batch.screen,
         lang: batch.lang,
-        identity: batch.identity,
+        // spec: REQ-PRIVACY-4P6B
+        // The id may only travel as a keyed hash with a per-site secret, which does not exist
+        // yet, so it is dropped here (RISK-Q04R).
+        identity: None,
         session,
         country,
         detection,
