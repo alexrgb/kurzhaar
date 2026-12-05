@@ -1520,6 +1520,7 @@ dependencies = [
  "http-body-util",
  "kurzhaar-clickhouse",
  "kurzhaar-queue",
+ "lapin",
  "percent-encoding",
  "rdkafka",
  "redis",
@@ -1563,6 +1564,7 @@ name = "kurzhaar-queue"
 version = "0.0.0"
 dependencies = [
  "blake3",
+ "futures-util",
  "lapin",
  "rdkafka",
  "redis",

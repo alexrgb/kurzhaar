@@ -31,7 +31,7 @@ COMPOSE_PROFILES=full,queue-kafka docker compose up -d --wait
 COMPOSE_PROFILES=full,queue-rabbitmq docker compose up -d --wait
 ```
 
-Use one queue profile at a time (ADR GTN9). Redis and Kafka have consumers; with `queue-rabbitmq` the queue and the databases start, but nothing reads the queue until that backend is implemented. Stop with `docker compose down`; add `-v` to also delete all data.
+Use one queue profile at a time (ADR GTN9). Redis and Kafka have consumers in compose; with `queue-rabbitmq` the queue and the databases start, but compose starts no consumer for it yet. Stop with `docker compose down`; add `-v` to also delete all data.
 
 ### ClickHouse on small hosts
 
@@ -182,9 +182,9 @@ Watch the consumer's `lag`, `pending` and `oldest_pending_age_ms` metrics; a lag
 
 The idempotent producer needs no extra ACL on Kafka 3.0 and later brokers when the collector has `Write` on the topic. TLS and SASL against a real broker are not covered by the tests.
 
-## Queue: RabbitMQ (collector only, so far)
+## Queue: RabbitMQ
 
-**RabbitMQ support is not complete.** The collector can publish to RabbitMQ, but the consumer cannot read from it yet, so events stay in the queues. ADR-P57F describes the whole design.
+**RabbitMQ support is new.** The collector and the consumer work with RabbitMQ, but the compose file does not start consumers for it yet. ADR-P57F describes the design.
 
 Set `KURZHAAR_COLLECTOR_QUEUE=rabbitmq` and `KURZHAAR_COLLECTOR_QUEUE_URL`, read from the environment only: `amqp://user:password@host:5672/%2f`, or `amqps://` for TLS with the server certificate verified (`%2f` is the default virtual host; percent-encode special characters in the password). `KURZHAAR_COLLECTOR_QUEUE_EXCHANGE` defaults to `kurzhaar.events`; `KURZHAAR_COLLECTOR_QUEUE_REQUIRED_QUEUES` defaults to `kz.raw,kz.api,kz.dash`.
 
@@ -199,6 +199,14 @@ rabbitmqctl set_permissions -p / kurzhaar_collector '^$' '^(kurzhaar\.events|kz\
 ```
 
 It may configure nothing and read nothing. Write on the exchange lets it publish; write on the three queue names is only there so that it may check that they exist.
+
+**Consumers.** Set `KURZHAAR_CONSUMER_QUEUE=rabbitmq` and `KURZHAAR_CONSUMER_QUEUE_URL`. A sink reads `kz.<sink>` and sets messages it cannot use aside into `kz.dead.<sink>` (headers `reason` and `source`). Run one instance per sink; a second one is an idle standby, and visits open at a takeover can be split. A message is acknowledged only after its insert; `max_unacked` is the prefetch. `KURZHAAR_CONSUMER_RETENTION_HOURS` has no effect, and there is no replay. Permissions for a consumer's account, shown for the `api` sink:
+
+```bash
+rabbitmqctl set_permissions -p / kurzhaar_api '^$' '^amq\.default$' '^kz\.api$'
+```
+
+Reading its queue includes the passive declare for the `lag` metric; write on the default exchange is for the dead-letter queue. That permission lets the account publish into any queue of the virtual host, so give Kurzhaar a virtual host of its own on a shared broker.
 
 TLS against a real broker and a RabbitMQ cluster are not covered by the tests.
 

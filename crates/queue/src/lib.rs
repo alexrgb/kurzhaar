@@ -7,6 +7,7 @@ pub mod kafka;
 pub mod kafka_consumer;
 mod offsets;
 pub mod rabbitmq;
+pub mod rabbitmq_consumer;
 pub mod redis;
 pub mod redis_consumer;
 
