@@ -55,17 +55,19 @@ impl Visits {
         }
     }
 
-    /// Takes the state read from the cluster at start.
+    /// Takes the state read from the cluster, at start or after a change of ownership. What is
+    /// held and newer than the stored state stays (REQ-INGEST-THQ5 S4).
     pub fn seed(&mut self, seeds: impl IntoIterator<Item = Seed>) {
         for s in seeds {
             self.newest = self.newest.max(s.last_ts);
-            self.sessions.insert(
-                (s.site, s.session),
-                Entry {
-                    last_ts: s.last_ts,
-                    visit_id: s.visit_id,
-                },
-            );
+            let stored = Entry {
+                last_ts: s.last_ts,
+                visit_id: s.visit_id,
+            };
+            let held = self.sessions.entry((s.site, s.session)).or_insert(stored);
+            if held.last_ts < stored.last_ts {
+                *held = stored;
+            }
         }
     }
 

@@ -14,6 +14,7 @@ use rdkafka::message::{Header, Message, OwnedHeaders};
 use rdkafka::producer::{FutureProducer, FutureRecord};
 use rdkafka::util::Timeout;
 use rdkafka::{Offset, TopicPartitionList};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
@@ -49,6 +50,8 @@ struct State {
 struct Shared {
     state: Arc<Mutex<State>>,
     arrived: Arc<Notify>,
+    /// Counts assignments of partitions (ADR-EEQX).
+    generation: Arc<AtomicU64>,
 }
 
 impl Shared {
@@ -64,6 +67,14 @@ struct Context {
 impl ClientContext for Context {}
 
 impl ConsumerContext for Context {
+    fn post_rebalance(&self, _: &BaseConsumer<Self>, rebalance: &Rebalance<'_>) {
+        if let Rebalance::Assign(assigned) = rebalance {
+            if assigned.count() > 0 {
+                self.shared.generation.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    }
+
     /// Commits what is done and forgets the partitions that are taken away; their unfinished
     /// records go to the next owner.
     fn pre_rebalance(&self, consumer: &BaseConsumer<Self>, rebalance: &Rebalance<'_>) {
@@ -305,6 +316,10 @@ impl Consumer for KafkaConsumer {
                 let _ = tokio::time::timeout(wait, self.shared.arrived.notified()).await;
             }
         })
+    }
+
+    fn generation(&self) -> u64 {
+        self.shared.generation.load(Ordering::SeqCst)
     }
 
     fn ack<'a>(&'a self, deliveries: &'a [Delivery]) -> BoxFuture<'a, Result<(), QueueError>> {

@@ -8,16 +8,20 @@ use support::{env, Env};
 
 const NO_WAIT: Duration = Duration::from_millis(50);
 
-fn consumer(e: &Env, group: &str, name: &str, claim_idle: Duration) -> RedisConsumer {
+fn consumer(e: &Env, group: &str, name: &str, lease_ttl: Duration) -> RedisConsumer {
+    sharded(e, 1, group, name, lease_ttl)
+}
+
+fn sharded(e: &Env, shards: u32, group: &str, name: &str, lease_ttl: Duration) -> RedisConsumer {
     RedisConsumer::new(
         &e.url,
         ConsumerConfig {
             prefix: e.prefix.clone(),
-            shards: 1,
+            shards,
             group: group.to_string(),
             consumer: name.to_string(),
             dead_stream: format!("{}:dead:{group}", e.prefix),
-            claim_idle,
+            lease_ttl,
         },
     )
     .unwrap()
@@ -82,31 +86,111 @@ async fn unacknowledged_messages_come_back_first_after_a_restart() {
     assert_eq!(payloads(&again.read(10, NO_WAIT).await.unwrap()), ["m2"]);
 }
 
-// verifies: REQ-INGEST-J5R5.S4 (entries left idle by a dead instance are taken over)
-#[tokio::test]
-async fn idle_entries_of_a_dead_instance_are_taken_over() {
-    let Some(e) = env().await else { return };
-    publish(&e, 2).await;
-    let dead = consumer(&e, "kz-raw", "dead", Duration::from_millis(200));
-    assert_eq!(dead.read(10, NO_WAIT).await.unwrap().len(), 2);
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    let live = consumer(&e, "kz-raw", "live", Duration::from_millis(200));
-    let got = live.read(10, NO_WAIT).await.unwrap();
-    assert_eq!(payloads(&got), ["m0", "m1"]);
-    assert_eq!(got[0].attempt, 2);
+const SHORT: Duration = Duration::from_millis(600);
+
+/// The shards of a group whose lease this instance holds.
+async fn leased(e: &Env, shards: u32, group: &str, name: &str) -> usize {
+    let mut held = 0;
+    for n in 0..shards {
+        let owner: Option<String> = redis::cmd("GET")
+            .arg(format!("kurzhaar:lease:{group}:{}:{n}", e.prefix))
+            .query_async(&mut e.admin.clone())
+            .await
+            .unwrap();
+        held += usize::from(owner.as_deref() == Some(name));
+    }
+    held
 }
 
-// verifies: REQ-INGEST-J5R5.S5 (several instances: each message goes to exactly one)
+// verifies: REQ-INGEST-J5R5.S4 (entries left by a dead instance are taken over)
+// verifies: REQ-INGEST-93JB.S3 (after the lease time another instance takes the shard, pending entries first)
 #[tokio::test]
-async fn instances_share_the_messages() {
+async fn the_shard_of_a_dead_instance_is_taken_over() {
     let Some(e) = env().await else { return };
+    publish(&e, 2).await;
+    let dead = consumer(&e, "kz-raw", "dead", SHORT);
+    assert_eq!(dead.read(10, NO_WAIT).await.unwrap().len(), 2);
+    let live = consumer(&e, "kz-raw", "live", SHORT);
+    assert!(live.read(10, NO_WAIT).await.unwrap().is_empty());
+    assert_eq!(live.generation(), 0);
+    drop(dead);
+    publish(&e, 1).await;
+    tokio::time::sleep(SHORT * 2).await;
+    let got = live.read(10, NO_WAIT).await.unwrap();
+    assert_eq!(payloads(&got), ["m0", "m1"], "pending before new");
+    assert_eq!(got[0].attempt, 2);
+    assert_eq!(live.generation(), 1);
+    live.ack(&got).await.unwrap();
+    assert_eq!(payloads(&live.read(10, NO_WAIT).await.unwrap()), ["m0"]);
+}
+
+// verifies: REQ-INGEST-93JB.S1 (one shard: only one of two instances receives)
+// verifies: REQ-INGEST-J5R5.S5 (each message goes to exactly one instance)
+#[tokio::test]
+async fn one_shard_has_one_reader() {
+    let Some(e) = env().await else { return };
+    let ttl = Duration::from_secs(15);
+    let a = consumer(&e, "kz-raw", "a", ttl);
+    let b = consumer(&e, "kz-raw", "b", ttl);
+    assert!(a.read(10, NO_WAIT).await.unwrap().is_empty());
+    assert!(b.read(10, NO_WAIT).await.unwrap().is_empty());
     publish(&e, 6).await;
-    let a = consumer(&e, "kz-raw", "a", Duration::from_secs(60));
-    let b = consumer(&e, "kz-raw", "b", Duration::from_secs(60));
-    let mut all = payloads(&a.read(3, NO_WAIT).await.unwrap());
-    all.extend(payloads(&b.read(3, NO_WAIT).await.unwrap()));
-    all.sort();
-    assert_eq!(all, ["m0", "m1", "m2", "m3", "m4", "m5"]);
+    assert!(b.read(10, NO_WAIT).await.unwrap().is_empty());
+    assert_eq!(a.read(10, NO_WAIT).await.unwrap().len(), 6);
+}
+
+// verifies: REQ-INGEST-93JB.S2 (four shards, two instances: two each)
+#[tokio::test]
+async fn shards_are_shared_between_instances() {
+    let Some(e) = env().await else { return };
+    let ttl = Duration::from_millis(900);
+    let a = sharded(&e, 4, "kz-raw", "a", ttl);
+    let b = sharded(&e, 4, "kz-raw", "b", ttl);
+    a.read(10, NO_WAIT).await.unwrap();
+    assert_eq!(leased(&e, 4, "kz-raw", "a").await, 4);
+    for _ in 0..6 {
+        b.read(10, NO_WAIT).await.unwrap();
+        a.read(10, NO_WAIT).await.unwrap();
+        tokio::time::sleep(ttl / 3).await;
+    }
+    assert_eq!(leased(&e, 4, "kz-raw", "a").await, 2);
+    assert_eq!(leased(&e, 4, "kz-raw", "b").await, 2);
+}
+
+// verifies: REQ-INGEST-93JB.S4 (a clean stop frees the shards at once)
+#[tokio::test]
+async fn a_released_shard_is_free_at_once() {
+    let Some(e) = env().await else { return };
+    let ttl = Duration::from_secs(60);
+    let a = consumer(&e, "kz-raw", "a", ttl);
+    publish(&e, 1).await;
+    let got = a.read(10, NO_WAIT).await.unwrap();
+    a.release().await.unwrap();
+    let b = consumer(&e, "kz-raw", "b", ttl);
+    assert_eq!(payloads(&b.read(10, NO_WAIT).await.unwrap()), ["m0"]);
+    assert_eq!(leased(&e, 1, "kz-raw", "b").await, 1);
+    drop(got);
+}
+
+// verifies: REQ-INGEST-93JB.S5 (a lease that is lost stops the reading)
+#[tokio::test]
+async fn a_lost_lease_stops_the_reading() {
+    let Some(e) = env().await else { return };
+    let a = consumer(&e, "kz-raw", "a", SHORT);
+    a.read(10, NO_WAIT).await.unwrap();
+    let key = format!("kurzhaar:lease:kz-raw:{}:0", e.prefix);
+    redis::cmd("SET")
+        .arg(&key)
+        .arg("someone-else")
+        .arg("PX")
+        .arg(60_000)
+        .query_async::<String>(&mut e.admin.clone())
+        .await
+        .unwrap();
+    tokio::time::sleep(SHORT).await;
+    publish(&e, 2).await;
+    assert!(a.read(10, NO_WAIT).await.unwrap().is_empty());
+    assert_eq!(leased(&e, 1, "kz-raw", "someone-else").await, 1);
 }
 
 // verifies: REQ-INGEST-XS9C.S1 (a message that cannot be read goes to the dead-letter stream)
@@ -175,4 +259,81 @@ async fn retention_removes_only_what_every_group_has_finished() {
     assert_eq!(fast.trim(day, 0).await.unwrap(), 0);
     assert_eq!(e.xlen(&stream).await, 3);
     assert_eq!(fast.trim(day, far_future()).await.unwrap(), 3);
+}
+
+// verifies: REQ-INGEST-93JB.S1 (the documented consumer account can do all a consumer does)
+#[tokio::test]
+async fn the_documented_account_is_enough() {
+    let Some(e) = env().await else { return };
+    let user = format!("kz-consumer-{}", std::process::id());
+    // The rules of deploy/README.md, with this test's key names.
+    let mut acl = redis::cmd("ACL");
+    acl.arg("SETUSER")
+        .arg(&user)
+        .arg("reset")
+        .arg("on")
+        .arg(">pw");
+    for key in [
+        format!("~{}:*", e.prefix),
+        format!("~kurzhaar:lease:kz-raw:{}:*", e.prefix),
+        format!("~kurzhaar:members:kz-raw:{}:*", e.prefix),
+    ] {
+        acl.arg(key);
+    }
+    acl.arg("-@all");
+    for command in [
+        "xreadgroup",
+        "xack",
+        "xautoclaim",
+        "xgroup|create",
+        "xpending",
+        "xinfo|groups",
+        "xtrim",
+        "xadd",
+        "ping",
+        "eval",
+        "get",
+        "set",
+        "del",
+        "pexpire",
+        "time",
+        "zadd",
+        "zrem",
+        "zcard",
+        "zremrangebyscore",
+    ] {
+        acl.arg(format!("+{command}"));
+    }
+    acl.query_async::<String>(&mut e.admin.clone())
+        .await
+        .unwrap();
+    publish(&e, 3).await;
+    let c = RedisConsumer::new(
+        &e.url_for(&user, "pw"),
+        ConsumerConfig {
+            prefix: e.prefix.clone(),
+            shards: 1,
+            group: "kz-raw".into(),
+            consumer: "a".into(),
+            dead_stream: format!("{}:dead:kz-raw", e.prefix),
+            lease_ttl: SHORT,
+        },
+    )
+    .unwrap();
+    let got = c.read(10, NO_WAIT).await.unwrap();
+    assert_eq!(got.len(), 3);
+    c.dead_letter(&got[0], "x").await.unwrap();
+    c.ack(&got[1..2]).await.unwrap();
+    tokio::time::sleep(SHORT).await;
+    // Renewal, the pending entry again, statistics, retention and release.
+    assert_eq!(c.read(10, NO_WAIT).await.unwrap().len(), 0);
+    assert_eq!(c.stats(far_future()).await.unwrap().pending, 1);
+    c.trim(Duration::ZERO, far_future()).await.unwrap();
+    c.release().await.unwrap();
+    redis::cmd("ACL")
+        .arg("DELUSER")
+        .arg(&user)
+        .query_async::<i64>(&mut e.admin.clone())
+        .await
+        .unwrap();
 }

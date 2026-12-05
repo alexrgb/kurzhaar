@@ -60,6 +60,18 @@ An account for the collector needs only two commands on the event streams:
 ACL SETUSER collector on >PASSWORD ~kurzhaar:events:* -@all +xadd +ping
 ```
 
+### Several instances of a Redis sink
+
+Each shard is read by **one instance of a sink at a time**, which holds the lease `kurzhaar:lease:kz-<sink>:<stream>` (15 seconds, renewed every 5). Instances of a sink divide the shards between them, so the number of shards (`KURZHAAR_CONSUMER_QUEUE_SHARDS`, the same as the collector's) is the limit of a sink's parallelism: with the default of one shard a second instance is only a standby. A clean stop (including `docker stop`) frees the leases at once; after a crash the shard waits up to 15 seconds, then the new holder processes the pending entries first. Taking a shard over costs one query to ClickHouse, which rebuilds the open visits (ADR-EEQX).
+
+**Upgrading from a build without leases:** stop every instance of a sink before starting the new one; old instances ignore the leases.
+
+A consumer's Redis account, shown for the `api` sink:
+
+```
+ACL SETUSER consumer-api on >PASSWORD ~kurzhaar:events:* ~kurzhaar:dead:api ~kurzhaar:lease:kz-api:* ~kurzhaar:members:kz-api:* -@all +xreadgroup +xack +xautoclaim +xgroup|create +xpending +xinfo|groups +xtrim +xadd +ping +eval +get +set +del +pexpire +time +zadd +zrem +zcard +zremrangebyscore
+```
+
 ### Sizing Redis for the queue
 
 Every number in this section is an **estimate** derived from the message layout in the code and the ADRs. Nothing was measured under load; measure with your own traffic and replace the assumptions. The consumer service is not shipped yet, so the retention and lag behaviour described here is the accepted design (ADR-9FWC, ADR-HB8W) and the logic in `crates/queue`, not something you can observe in a running stack today.
@@ -102,7 +114,7 @@ Keep `maxmemory` well below the host RAM: the operating system needs room, and a
 - **One pending entry holds back everything after it** in that stream, because `MINID` removes by id, not by state. A message that is never acknowledged stops trimming of its shard until it is acknowledged, claimed or dead-lettered.
 - **A group that has not read an entry keeps it.** A sink that is down or slow leaves its group's position in place, and the stream grows at the speed of the traffic.
 - **A group of a sink you retired holds the stream forever.** If you stop using a sink (`raw`, `api`, `dash`, `stream`), delete its group on every shard: `XGROUP DESTROY kurzhaar:events:<shard> kz-<sink>`. A sink that never started has no group and holds nothing; its group is created when its consumer first starts, at the oldest retained entry.
-- Instances of one sink share the group `kz-<sink>`. An entry that an instance read and then died on is taken over by another instance once it has been idle for **60 seconds** (`XAUTOCLAIM`, checked every 10 seconds). A message that cannot be processed (invalid, unknown major version, or rejected by ClickHouse as bad data after five deliveries) goes to the dead-letter stream and is acknowledged, so it does not hold the stream.
+- Instances of one sink share the group `kz-<sink>` and divide the shards between them (see Several instances). A message that cannot be processed (invalid, unknown major version, or rejected by ClickHouse as bad data after five deliveries) goes to the dead-letter stream and is acknowledged, so it does not hold the stream.
 - The dead-letter stream `kurzhaar:dead:<sink>` is capped at **10,000 entries**, so its memory is bounded: about 10,000 × the envelope size, roughly 30 MB per sink at 3 KB (estimate). Retention does not trim it, so look at it and clear it deliberately.
 
 **Slow or absent sinks, in numbers.** The consumer stops reading at 5,000 unacknowledged messages by default, so a slow ClickHouse makes the backlog grow in Redis. Time until Redis is full is about `free_memory / (batches_per_second × 4.5 KB)` (estimate): with 4 GB free that is about 26 hours at 10 batches per second and under 3 hours at 100. When Redis is full the collector answers `503` with `Retry-After`. The browser tracker then retries (one batch in flight, at most 10 waiting per page, dropped after 1 hour; ADR-RH0Y) and drops what it cannot deliver, and a visitor who leaves the page loses the batches still waiting. The mobile SDKs are not written yet. An outage longer than your Redis headroom therefore loses events.
@@ -202,7 +214,7 @@ rabbitmqctl set_permissions -p / kurzhaar_collector '^$' '^(kurzhaar\.events|kz\
 
 It may configure nothing and read nothing. Write on the exchange lets it publish; write on the three queue names is only there so that it may check that they exist.
 
-**Consumers.** Set `KURZHAAR_CONSUMER_QUEUE=rabbitmq` and `KURZHAAR_CONSUMER_QUEUE_URL`. A sink reads `kz.<sink>` and sets messages it cannot use aside into `kz.dead.<sink>` (headers `reason` and `source`). Run one instance per sink; a second one is an idle standby, and visits open at a takeover can be split. A message is acknowledged only after its insert; `max_unacked` is the prefetch. `KURZHAAR_CONSUMER_RETENTION_HOURS` has no effect, and there is no replay. Permissions for a consumer's account, shown for the `api` sink:
+**Consumers.** Set `KURZHAAR_CONSUMER_QUEUE=rabbitmq` and `KURZHAAR_CONSUMER_QUEUE_URL`. A sink reads `kz.<sink>` and sets messages it cannot use aside into `kz.dead.<sink>` (headers `reason` and `source`). A sink has one active consumer; a second instance is an idle standby that rebuilds the open visits when it takes over. A message is acknowledged only after its insert; `max_unacked` is the prefetch. `KURZHAAR_CONSUMER_RETENTION_HOURS` has no effect, and there is no replay. Permissions for a consumer's account, shown for the `api` sink:
 
 ```bash
 rabbitmqctl set_permissions -p / kurzhaar_api '^$' '^amq\.default$' '^kz\.api$'
@@ -217,7 +229,7 @@ TLS against a real broker and a RabbitMQ cluster are not covered by the tests.
 The first `up` builds two images from this repository (`docker/rust.Dockerfile` for the consumer, `docker/schema.Dockerfile` for the schema tool); the Rust build takes a few minutes the first time and is cached after that. Set `KURZHAAR_VERSION` to tag the images.
 
 - **`schema-minimal`** (profile `minimal`) and **`schema-full`** (profile `full`) apply the migrations of `schema/` to the three databases and exit. They are idempotent, so they run on every `up`. A migration whose SQL changed after it was applied stops the container with an error (ADR S22Y).
-- **Run one instance per sink on Redis.** Several instances of one Redis sink split visits between them (RISK-8ZGK).
+- **Several instances of one sink** are safe on every queue: Redis shards and Kafka partitions have one reader each, and a RabbitMQ sink has one active consumer (ADR-EEQX).
 - **Consumers** run once per sink: `consumer-raw`, `consumer-api`, `consumer-dashboard` (with `full,queue-redis`: `consumer-full-*`; with `full,queue-kafka`: `consumer-kafka-*`; with `full,queue-rabbitmq`: `consumer-rabbitmq-*`). Each reads the whole queue through its own consumer group (`kz-raw`, `kz-api`, `kz-dash`) and inserts into its own ClickHouse (ADR HB8W). They start after the schema is applied and the queue is ready.
 - The consumer's own listener (`/healthz`, `/readyz`, `/metrics`, port 9091) is **not published to the host**; read it from inside the network, for example `docker compose exec consumer-raw /usr/local/bin/service --healthcheck` for liveness, or scrape `consumer-raw:9091/metrics` from a monitoring container. `QUEUE_RETENTION_HOURS` (default 24) sets how long acknowledged messages stay in Redis.
 - Passwords are placed inside URLs (`redis://:PASSWORD@redis:6379`, `http://USER:PASSWORD@clickhouse:8123`), so use URL-safe passwords (letters, digits, `-`, `_`).

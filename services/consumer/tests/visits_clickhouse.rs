@@ -95,7 +95,7 @@ async fn a_restart_in_the_middle_of_a_visit_continues_it() {
         group: "kz-raw".into(),
         consumer: "a".into(),
         dead_stream: format!("{}:dead:kz-raw", r.prefix),
-        claim_idle: Duration::from_secs(60),
+        lease_ttl: Duration::from_secs(15),
     };
     let settings = || Settings {
         batch_size: 10,

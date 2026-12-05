@@ -193,6 +193,75 @@ impl Store for FakeStore {
     }
 }
 
+/// Token, site, session, time and visit id of a stored event.
+pub type Stored = (String, String, String, u64, u64);
+
+/// A store that remembers what it was given and answers `recent_visits` from it, as a cluster
+/// shared by the instances of a sink would.
+#[derive(Default)]
+pub struct Cluster {
+    pub events: Mutex<Vec<Stored>>,
+}
+
+impl Cluster {
+    pub fn tokens(&self) -> usize {
+        self.events.lock().unwrap().len()
+    }
+
+    pub fn visit_ids(&self) -> std::collections::BTreeSet<u64> {
+        self.events.lock().unwrap().iter().map(|e| e.4).collect()
+    }
+}
+
+impl Store for Cluster {
+    fn insert<'a>(&'a self, envelope: &'a Envelope) -> BoxFuture<'a, Result<(), StoreError>> {
+        Box::pin(async move {
+            let mut events = self.events.lock().unwrap();
+            for e in &envelope.events {
+                events.push((
+                    envelope.token.clone(),
+                    envelope.site.clone(),
+                    envelope.session.clone(),
+                    e.ts,
+                    e.visit_id,
+                ));
+            }
+            Ok(())
+        })
+    }
+
+    fn ping(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async { true })
+    }
+
+    fn recent_visits(
+        &self,
+    ) -> BoxFuture<'_, Result<Vec<kurzhaar_consumer::visits::Seed>, StoreError>> {
+        Box::pin(async move {
+            let mut newest = std::collections::BTreeMap::new();
+            for (_, site, session, ts, visit) in self.events.lock().unwrap().iter() {
+                let held = newest
+                    .entry((site.clone(), session.clone()))
+                    .or_insert((*ts, *visit));
+                if *ts >= held.0 {
+                    *held = (*ts, *visit);
+                }
+            }
+            Ok(newest
+                .into_iter()
+                .map(
+                    |((site, session), (last_ts, visit_id))| kurzhaar_consumer::visits::Seed {
+                        site,
+                        session,
+                        last_ts,
+                        visit_id,
+                    },
+                )
+                .collect())
+        })
+    }
+}
+
 pub async fn until(what: &str, mut ok: impl FnMut() -> bool) {
     for _ in 0..400 {
         if ok() {
