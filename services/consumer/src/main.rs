@@ -4,6 +4,7 @@ use kurzhaar_consumer::metrics::Metrics;
 use kurzhaar_consumer::runner::{self, Settings};
 use kurzhaar_consumer::store::{DiscardStore, Store};
 use kurzhaar_queue::kafka_consumer::{KafkaConsumer, KafkaConsumerConfig};
+use kurzhaar_queue::rabbitmq_consumer::{RabbitConsumer, RabbitConsumerConfig};
 use kurzhaar_queue::redis_consumer::{ConsumerConfig, RedisConsumer};
 use kurzhaar_queue::{Consumer, QueueError};
 use std::sync::Arc;
@@ -113,6 +114,18 @@ fn queue(config: &Config, url: &str) -> Result<Arc<dyn Consumer>, QueueError> {
                 sasl_mechanism: config.queue_sasl_mechanism.clone(),
                 max_unacked: config.max_unacked,
                 redeliver_after: kurzhaar_queue::kafka_consumer::REDELIVER_AFTER,
+            },
+        )?;
+        return Ok(Arc::new(consumer));
+    }
+    if config.queue == "rabbitmq" {
+        let consumer = RabbitConsumer::new(
+            url,
+            RabbitConsumerConfig {
+                queue: config.rabbit_queue(),
+                dead_queue: config.rabbit_dead_queue(),
+                max_unacked: config.max_unacked,
+                redeliver_after: kurzhaar_queue::rabbitmq_consumer::REDELIVER_AFTER,
             },
         )?;
         return Ok(Arc::new(consumer));

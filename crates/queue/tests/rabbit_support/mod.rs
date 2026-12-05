@@ -135,3 +135,14 @@ impl RabbitEnv {
         out
     }
 }
+
+impl RabbitEnv {
+    /// A sink queue as the definitions file declares it: quorum, one active consumer, no delivery
+    /// limit (given here as an argument, since the tests set no policy), bound to the exchange.
+    pub async fn sink_queue(&self, queue: &str) -> String {
+        let mut arguments = FieldTable::default();
+        arguments.insert("x-single-active-consumer".into(), AMQPValue::Boolean(true));
+        arguments.insert("x-delivery-limit".into(), AMQPValue::LongInt(-1));
+        self.queue(queue, true, arguments).await
+    }
+}
