@@ -7,7 +7,7 @@
 #                  add exactly one queue profile below
 #   queue-redis    Redis (Redis Streams)         -- used by "minimal" as well
 #   queue-kafka    Kafka (single-node KRaft), its topics and, with "full", the consumers
-#   queue-rabbitmq RabbitMQ
+#   queue-rabbitmq RabbitMQ, its topology and, with "full", the consumers
 #
 # See deploy/README.md. The schema migration and the consumers are built from this
 # repository. The other application services are not implemented yet; their placeholders
@@ -242,18 +242,44 @@ services:
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 10s
       timeout: 10s
       retries: 10
       start_period: 20s
 
+  # Imports the exchange, the queues and the delivery-limit policy (ADR-P57F), then exits.
+  # Kurzhaar itself never declares them.
+  rabbitmq-topology:
+    image: rabbitmq:${RABBITMQ_VERSION:-4}-management-alpine
+    profiles: [queue-rabbitmq]
+    restart: "no"
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    environment:
+      RABBITMQ_USER: ${RABBITMQ_USER:-kurzhaar}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-kurzhaar_dev}
+    volumes:
+      - ./rabbitmq/definitions.json:/definitions.json:ro
+    entrypoint:
+      - sh
+      - -c
+      - |
+        auth=$$(printf '%s:%s' "$$RABBITMQ_USER" "$$RABBITMQ_PASSWORD" | base64 | tr -d '\n')
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+          wget -q -O /dev/null --header "Authorization: Basic $$auth" \
+            --header "Content-Type: application/json" --post-file /definitions.json \
+            http://rabbitmq:15672/api/definitions && exit 0
+          sleep 3
+        done
+        echo "cannot import the RabbitMQ definitions" >&2
+        exit 1
+
   # --------------------------------------------------- Schema and consumers
   # The schema is applied by a one-shot container that exits when it is done (ADR M898).
   # The consumers wait for it. One consumer process per sink (ADR TDFQ, ADR HB8W); each
   # reads the whole queue through its own group and writes into its own ClickHouse.
-  # Redis and Kafka have consumers; RabbitMQ has none yet. Use URL-safe passwords: they travel
-  # inside URLs.
+  # Every queue has consumers. Use URL-safe passwords: they travel inside URLs.
   schema-minimal:
     <<: *schema
     profiles: [minimal]
@@ -387,6 +413,39 @@ services:
     depends_on: *consumer-kafka-needs
     environment:
       <<: *consumer-kafka-env
+      KURZHAAR_CONSUMER_SINK: dash
+      KURZHAAR_CONSUMER_CLICKHOUSE_URL: http://${CLICKHOUSE_USER:-kurzhaar}:${CLICKHOUSE_PASSWORD:-kurzhaar_dev}@clickhouse-dashboard:8123
+
+  # The same three sinks reading RabbitMQ: run COMPOSE_PROFILES=full,queue-rabbitmq. Each sink
+  # has its own queue with one active consumer.
+  consumer-rabbitmq-raw:
+    <<: *consumer
+    profiles: [queue-rabbitmq]
+    depends_on: &consumer-rabbitmq-needs
+      schema-full: { condition: service_completed_successfully }
+      rabbitmq-topology: { condition: service_completed_successfully }
+    environment: &consumer-rabbitmq-env
+      KURZHAAR_CONSUMER_SINK: raw
+      KURZHAAR_CONSUMER_LISTEN: 0.0.0.0:9091
+      KURZHAAR_CONSUMER_QUEUE: rabbitmq
+      KURZHAAR_CONSUMER_QUEUE_URL: amqp://${RABBITMQ_USER:-kurzhaar}:${RABBITMQ_PASSWORD:-kurzhaar_dev}@rabbitmq:5672/%2f
+      KURZHAAR_CONSUMER_CLICKHOUSE_URL: http://${CLICKHOUSE_USER:-kurzhaar}:${CLICKHOUSE_PASSWORD:-kurzhaar_dev}@clickhouse-raw:8123
+
+  consumer-rabbitmq-api:
+    <<: *consumer
+    profiles: [queue-rabbitmq]
+    depends_on: *consumer-rabbitmq-needs
+    environment:
+      <<: *consumer-rabbitmq-env
+      KURZHAAR_CONSUMER_SINK: api
+      KURZHAAR_CONSUMER_CLICKHOUSE_URL: http://${CLICKHOUSE_USER:-kurzhaar}:${CLICKHOUSE_PASSWORD:-kurzhaar_dev}@clickhouse-api:8123
+
+  consumer-rabbitmq-dashboard:
+    <<: *consumer
+    profiles: [queue-rabbitmq]
+    depends_on: *consumer-rabbitmq-needs
+    environment:
+      <<: *consumer-rabbitmq-env
       KURZHAAR_CONSUMER_SINK: dash
       KURZHAAR_CONSUMER_CLICKHOUSE_URL: http://${CLICKHOUSE_USER:-kurzhaar}:${CLICKHOUSE_PASSWORD:-kurzhaar_dev}@clickhouse-dashboard:8123
 

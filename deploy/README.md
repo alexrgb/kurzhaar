@@ -22,7 +22,7 @@ docker compose up -d --wait
 | `full` | 3 ClickHouse servers (RAW, API, dashboard; ADR XET8), Postgres, the schema migration. **Add one queue profile.** | production-like setups |
 | `queue-redis` | Redis (Redis Streams) and, with `full`, the three consumers | queue for `full` |
 | `queue-kafka` | Kafka, single-node KRaft, and, with `full`, topic creation and the three consumers | queue for `full` |
-| `queue-rabbitmq` | RabbitMQ with management UI | queue for `full` |
+| `queue-rabbitmq` | RabbitMQ with management UI and, with `full`, topology import and the three consumers | queue for `full` |
 
 ```bash
 COMPOSE_PROFILES=minimal docker compose up -d --wait
@@ -31,7 +31,7 @@ COMPOSE_PROFILES=full,queue-kafka docker compose up -d --wait
 COMPOSE_PROFILES=full,queue-rabbitmq docker compose up -d --wait
 ```
 
-Use one queue profile at a time (ADR GTN9). Redis and Kafka have consumers in compose; with `queue-rabbitmq` the queue and the databases start, but compose starts no consumer for it yet. Stop with `docker compose down`; add `-v` to also delete all data.
+Use one queue profile at a time (ADR GTN9). All three queues have consumers in compose. Stop with `docker compose down`; add `-v` to also delete all data.
 
 ### ClickHouse on small hosts
 
@@ -184,7 +184,9 @@ The idempotent producer needs no extra ACL on Kafka 3.0 and later brokers when t
 
 ## Queue: RabbitMQ
 
-**RabbitMQ support is new.** The collector and the consumer work with RabbitMQ, but the compose file does not start consumers for it yet. ADR-P57F describes the design.
+**RabbitMQ support is new.** The collector, the consumers and compose all work with RabbitMQ, but it has been tested only against a single broker without TLS. ADR-P57F describes the design.
+
+**In compose** (`COMPOSE_PROFILES=full,queue-rabbitmq`) the one-shot `rabbitmq-topology` container imports `compose/rabbitmq/definitions.json` through the management API, then `consumer-rabbitmq-raw`, `consumer-rabbitmq-api` and `consumer-rabbitmq-dashboard` start. The import runs on every `up`; it cannot change the arguments of an existing queue. Compose uses the one administrator account (`RABBITMQ_USER`) for everything, which is meant for development and small installs; give each component its own account, as below, on a shared broker. A collector on the host reaches the broker at `amqp://USER:PASSWORD@localhost:5672/%2f`.
 
 Set `KURZHAAR_COLLECTOR_QUEUE=rabbitmq` and `KURZHAAR_COLLECTOR_QUEUE_URL`, read from the environment only: `amqp://user:password@host:5672/%2f`, or `amqps://` for TLS with the server certificate verified (`%2f` is the default virtual host; percent-encode special characters in the password). `KURZHAAR_COLLECTOR_QUEUE_EXCHANGE` defaults to `kurzhaar.events`; `KURZHAAR_COLLECTOR_QUEUE_REQUIRED_QUEUES` defaults to `kz.raw,kz.api,kz.dash`.
 
@@ -216,7 +218,7 @@ The first `up` builds two images from this repository (`docker/rust.Dockerfile` 
 
 - **`schema-minimal`** (profile `minimal`) and **`schema-full`** (profile `full`) apply the migrations of `schema/` to the three databases and exit. They are idempotent, so they run on every `up`. A migration whose SQL changed after it was applied stops the container with an error (ADR S22Y).
 - **Run one instance per sink on Redis.** Several instances of one Redis sink split visits between them (RISK-8ZGK).
-- **Consumers** run once per sink: `consumer-raw`, `consumer-api`, `consumer-dashboard` (with `full,queue-redis`: `consumer-full-*`; with `full,queue-kafka`: `consumer-kafka-*`, see Queue: Kafka). Each reads the whole queue through its own consumer group (`kz-raw`, `kz-api`, `kz-dash`) and inserts into its own ClickHouse (ADR HB8W). They start after the schema is applied and the queue is ready.
+- **Consumers** run once per sink: `consumer-raw`, `consumer-api`, `consumer-dashboard` (with `full,queue-redis`: `consumer-full-*`; with `full,queue-kafka`: `consumer-kafka-*`; with `full,queue-rabbitmq`: `consumer-rabbitmq-*`). Each reads the whole queue through its own consumer group (`kz-raw`, `kz-api`, `kz-dash`) and inserts into its own ClickHouse (ADR HB8W). They start after the schema is applied and the queue is ready.
 - The consumer's own listener (`/healthz`, `/readyz`, `/metrics`, port 9091) is **not published to the host**; read it from inside the network, for example `docker compose exec consumer-raw /usr/local/bin/service --healthcheck` for liveness, or scrape `consumer-raw:9091/metrics` from a monitoring container. `QUEUE_RETENTION_HOURS` (default 24) sets how long acknowledged messages stay in Redis.
 - Passwords are placed inside URLs (`redis://:PASSWORD@redis:6379`, `http://USER:PASSWORD@clickhouse:8123`), so use URL-safe passwords (letters, digits, `-`, `_`).
 
