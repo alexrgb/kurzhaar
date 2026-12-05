@@ -6,7 +6,7 @@
 #   full           three ClickHouse servers (RAW, API, dashboard) and Postgres;
 #                  add exactly one queue profile below
 #   queue-redis    Redis (Redis Streams)         -- used by "minimal" as well
-#   queue-kafka    Kafka (single-node KRaft)
+#   queue-kafka    Kafka (single-node KRaft), its topics and, with "full", the consumers
 #   queue-rabbitmq RabbitMQ
 #
 # See deploy/README.md. The schema migration and the consumers are built from this
@@ -189,6 +189,8 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      # Kurzhaar never creates topics; kafka-topics below does (ADR-AYWJ).
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_HEAP_OPTS: ${KAFKA_HEAP_OPTS:--Xms256m -Xmx512m}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${KAFKA_PORT:-9094}:9094"
@@ -200,6 +202,32 @@ services:
       timeout: 10s
       retries: 12
       start_period: 20s
+
+  # Creates the topic the collector writes to and one dead-letter topic per sink, then exits.
+  # An existing topic is left as it is, so changing these variables later has no effect.
+  kafka-topics:
+    image: apache/kafka:${KAFKA_VERSION:-3.9.1}
+    profiles: [queue-kafka]
+    restart: "no"
+    depends_on:
+      kafka: { condition: service_healthy }
+    environment:
+      PARTITIONS: ${KAFKA_TOPIC_PARTITIONS:-3}
+      RETENTION_HOURS: ${KAFKA_TOPIC_RETENTION_HOURS:-168}
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        create() {
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+            --replication-factor 1 "$$@"
+        }
+        create --topic kurzhaar.events --partitions "$$PARTITIONS" \
+          --config retention.ms=$$((RETENTION_HOURS * 3600000))
+        for sink in raw api dash; do
+          create --topic "kurzhaar.dead.$$sink" --partitions 1 --config retention.ms=-1
+        done
 
   rabbitmq:
     image: rabbitmq:${RABBITMQ_VERSION:-4}-management-alpine
@@ -224,7 +252,8 @@ services:
   # The schema is applied by a one-shot container that exits when it is done (ADR M898).
   # The consumers wait for it. One consumer process per sink (ADR TDFQ, ADR HB8W); each
   # reads the whole queue through its own group and writes into its own ClickHouse.
-  # Only the Redis queue is implemented. Use URL-safe passwords: they travel inside URLs.
+  # Redis and Kafka have consumers; RabbitMQ has none yet. Use URL-safe passwords: they travel
+  # inside URLs.
   schema-minimal:
     <<: *schema
     profiles: [minimal]
@@ -326,6 +355,38 @@ services:
       redis: { condition: service_healthy }
     environment:
       <<: *consumer-full-env
+      KURZHAAR_CONSUMER_SINK: dash
+      KURZHAAR_CONSUMER_CLICKHOUSE_URL: http://${CLICKHOUSE_USER:-kurzhaar}:${CLICKHOUSE_PASSWORD:-kurzhaar_dev}@clickhouse-dashboard:8123
+
+  # The same three sinks reading Kafka: run COMPOSE_PROFILES=full,queue-kafka.
+  consumer-kafka-raw:
+    <<: *consumer
+    profiles: [queue-kafka]
+    depends_on: &consumer-kafka-needs
+      schema-full: { condition: service_completed_successfully }
+      kafka-topics: { condition: service_completed_successfully }
+    environment: &consumer-kafka-env
+      KURZHAAR_CONSUMER_SINK: raw
+      KURZHAAR_CONSUMER_LISTEN: 0.0.0.0:9091
+      KURZHAAR_CONSUMER_QUEUE: kafka
+      KURZHAAR_CONSUMER_QUEUE_URL: kafka://kafka:9092
+      KURZHAAR_CONSUMER_CLICKHOUSE_URL: http://${CLICKHOUSE_USER:-kurzhaar}:${CLICKHOUSE_PASSWORD:-kurzhaar_dev}@clickhouse-raw:8123
+
+  consumer-kafka-api:
+    <<: *consumer
+    profiles: [queue-kafka]
+    depends_on: *consumer-kafka-needs
+    environment:
+      <<: *consumer-kafka-env
+      KURZHAAR_CONSUMER_SINK: api
+      KURZHAAR_CONSUMER_CLICKHOUSE_URL: http://${CLICKHOUSE_USER:-kurzhaar}:${CLICKHOUSE_PASSWORD:-kurzhaar_dev}@clickhouse-api:8123
+
+  consumer-kafka-dashboard:
+    <<: *consumer
+    profiles: [queue-kafka]
+    depends_on: *consumer-kafka-needs
+    environment:
+      <<: *consumer-kafka-env
       KURZHAAR_CONSUMER_SINK: dash
       KURZHAAR_CONSUMER_CLICKHOUSE_URL: http://${CLICKHOUSE_USER:-kurzhaar}:${CLICKHOUSE_PASSWORD:-kurzhaar_dev}@clickhouse-dashboard:8123
 
