@@ -4,6 +4,9 @@ Project knowledge lives as linked nodes managed by [oxispec](https://github.com/
 
 | Where | What |
 |---|---|
+| [`docs/data-model.md`](data-model.md) | Every database entity and its columns |
+| [`docs/messages.md`](messages.md) | Input shapes, the queue envelope and message formats |
+| [`docs/protocol.md`](protocol.md) | The wire format (generated) |
 | `docs/adr/` | Architecture decision records: why the architecture is what it is |
 | `docs/requirements/<domain>/` | Requirements with scenarios (domains: protocol, collect, tracker, privacy, auth, metrics) |
 | `docs/test-plans/` | Test plans and which requirements and risks they cover |
