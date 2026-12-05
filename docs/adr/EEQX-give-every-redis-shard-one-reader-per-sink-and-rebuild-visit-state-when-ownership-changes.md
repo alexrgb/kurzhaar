@@ -1,7 +1,7 @@
 ---
 id: ADR-EEQX
 type: adr
-status: proposed
+status: accepted
 links:
   refines:
     - ADR-HB8W
