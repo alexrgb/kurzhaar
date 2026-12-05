@@ -50,6 +50,14 @@ async fn main() {
             Ok(q) => Arc::new(q),
             Err(e) => fail(&e.to_string()),
         },
+        ("rabbitmq", Some(url)) => match kurzhaar_queue::rabbitmq::RabbitQueue::new(
+            url.expose(),
+            &config.queue_exchange,
+            &config.queue_required_queues,
+        ) {
+            Ok(q) => Arc::new(q),
+            Err(e) => fail(&e.to_string()),
+        },
         _ => {
             tracing::warn!(
                 "using the in-memory queue: accepted batches are not delivered anywhere"
