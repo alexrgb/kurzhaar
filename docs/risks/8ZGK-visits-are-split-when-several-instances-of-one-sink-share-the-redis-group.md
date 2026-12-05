@@ -26,4 +26,4 @@ Too many visits, too many bounces, wrong entry and exit pages and short duration
 
 ## What is done about it
 
-Nothing yet. The compose file starts one instance per sink. Until a fix (one active reader per shard, or visit state shared outside the process), operators should run one instance per Redis sink.
+Reproduced with a test: two instances, one session, twenty pageviews, two visit ids. ADR-EEQX gives every shard one reader and rebuilds visit state on a change of ownership; it is not built yet. The compose file starts one instance per sink. Until a fix (one active reader per shard, or visit state shared outside the process), operators should run one instance per Redis sink.
