@@ -10,6 +10,7 @@ pub mod rabbitmq;
 pub mod rabbitmq_consumer;
 pub mod redis;
 pub mod redis_consumer;
+mod shards;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -126,10 +127,22 @@ pub struct Stats {
 
 /// The read side of the queue: one consumer group per sink (ADR-HB8W).
 pub trait Consumer: Send + Sync {
-    /// Returns up to `max` messages: entries still pending for this consumer first, then entries
-    /// another instance left idle for too long, then new ones. Waits up to `block` for new ones.
+    /// Returns up to `max` messages: unfinished ones this instance is responsible for first, then
+    /// new ones. Waits up to `block` for new ones.
     fn read(&self, max: usize, block: Duration)
         -> BoxFuture<'_, Result<Vec<Delivery>, QueueError>>;
+
+    /// Rises whenever the sessions this instance may receive grow: a Redis shard taken over, a
+    /// Kafka partition assigned, a RabbitMQ standby becoming active. The read loop then rebuilds
+    /// its visit state (ADR-EEQX).
+    fn generation(&self) -> u64 {
+        0
+    }
+
+    /// Gives up what this instance holds for others, on a clean stop.
+    fn release(&self) -> BoxFuture<'_, Result<(), QueueError>> {
+        Box::pin(async { Ok(()) })
+    }
 
     /// Acknowledges messages whose insert the sink has confirmed.
     fn ack<'a>(&'a self, deliveries: &'a [Delivery]) -> BoxFuture<'a, Result<(), QueueError>>;

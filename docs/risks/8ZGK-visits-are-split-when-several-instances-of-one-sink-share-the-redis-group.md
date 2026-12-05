@@ -2,7 +2,7 @@
 id: RISK-8ZGK
 type: risk
 status: open
-likelihood: medium
+likelihood: low
 impact: medium
 owner: alexrgb
 date: 2026-12-05
@@ -26,4 +26,4 @@ Too many visits, too many bounces, wrong entry and exit pages and short duration
 
 ## What is done about it
 
-Reproduced with a test: two instances, one session, twenty pageviews, two visit ids. ADR-EEQX gives every shard one reader and rebuilds visit state on a change of ownership; it is not built yet. The compose file starts one instance per sink. Until a fix (one active reader per shard, or visit state shared outside the process), operators should run one instance per Redis sink.
+Built (ADR-EEQX): every Redis shard has one reader per sink, held by a lease, and the visit state is rebuilt when an instance takes over events of other sessions, on all three queues (REQ-INGEST-93JB, REQ-INGEST-THQ5). Tests on real queues keep one visit across a takeover. What remains: a Redis restart or failover can drop a lease early and give a shard two readers for up to one renewal period, and instances of an older build ignore leases.

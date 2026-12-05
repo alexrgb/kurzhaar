@@ -8,6 +8,7 @@ use rdkafka::config::ClientConfig;
 use rdkafka::consumer::{BaseConsumer, Consumer};
 use rdkafka::message::Message;
 use rdkafka::{Offset, TopicPartitionList};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 struct Env {
@@ -27,7 +28,9 @@ async fn env(partitions: i32) -> Option<Env> {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let topic = format!("kz-test-{nanos}");
+    // The counter keeps two tests apart that start within one tick of the clock.
+    static TOPICS: AtomicU64 = AtomicU64::new(0);
+    let topic = format!("kz-test-{nanos}-{}", TOPICS.fetch_add(1, Ordering::Relaxed));
     let admin: AdminClient<DefaultClientContext> = ClientConfig::new()
         .set("bootstrap.servers", &brokers)
         .create()

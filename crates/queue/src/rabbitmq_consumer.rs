@@ -13,6 +13,7 @@ use lapin::options::{
 use lapin::types::{AMQPValue, FieldTable};
 use lapin::{BasicProperties, Channel, Confirmation, Connection, ConnectionProperties};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
@@ -80,6 +81,9 @@ pub struct RabbitConsumer {
     config: RabbitConsumerConfig,
     state: SharedState,
     arrived: Arc<Notify>,
+    /// Counts connections that received something: a standby's first delivery is the moment it
+    /// becomes active (ADR-EEQX).
+    activations: Arc<AtomicU64>,
     /// Made by the first read.
     link: tokio::sync::Mutex<Option<Arc<Link>>>,
 }
@@ -100,6 +104,7 @@ impl RabbitConsumer {
             config,
             state: SharedState::default(),
             arrived: Arc::new(Notify::new()),
+            activations: Arc::default(),
             link: tokio::sync::Mutex::new(None),
         })
     }
@@ -175,12 +180,18 @@ impl RabbitConsumer {
             .map_err(|e| self.error(e))?;
         let state = self.state.clone();
         let arrived = self.arrived.clone();
+        let activations = self.activations.clone();
         let reader = tokio::spawn(async move {
+            let mut active = false;
             while let Some(Ok(delivery)) = consumer.next().await {
                 let (key, timestamp_ms, redelivered) = headers(&delivery.properties);
                 let mut s = lock(&state);
                 if s.generation != generation {
                     return;
+                }
+                if !active {
+                    active = true;
+                    activations.fetch_add(1, Ordering::SeqCst);
                 }
                 s.held.insert(
                     delivery.delivery_tag,
@@ -391,6 +402,10 @@ impl Consumer for RabbitConsumer {
                 let _ = tokio::time::timeout(wait, self.arrived.notified()).await;
             }
         })
+    }
+
+    fn generation(&self) -> u64 {
+        self.activations.load(Ordering::SeqCst)
     }
 
     fn ack<'a>(&'a self, deliveries: &'a [Delivery]) -> BoxFuture<'a, Result<(), QueueError>> {

@@ -1,22 +1,21 @@
-// spec: REQ-INGEST-J5R5, REQ-INGEST-XS9C, REQ-QUEUE-YATM
-//! The Redis Streams consumer (ADR-HB8W): one group per sink, pending entries first, takeover of
-//! entries a dead instance left behind, a dead-letter stream and the retention job.
+// spec: REQ-INGEST-J5R5, REQ-INGEST-XS9C, REQ-QUEUE-YATM, REQ-INGEST-93JB
+//! The Redis Streams consumer (ADR-HB8W, ADR-EEQX): one group per sink, one reader per shard
+//! held by a lease, pending entries first, a dead-letter stream and the retention job.
 
 use crate::redis::stream_name;
+use crate::shards::Leases;
+pub use crate::shards::LEASE_TTL;
 use crate::{BoxFuture, Consumer, Delivery, QueueError, Stats};
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use redis::Value;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::sync::OnceCell;
 
-/// An entry another instance has held longer than this is taken over (REQ-INGEST-J5R5.S4).
-pub const CLAIM_IDLE: Duration = Duration::from_secs(60);
 /// The dead-letter stream keeps this many entries.
 pub const DEAD_LETTER_CAP: usize = 10_000;
-const CLAIM_EVERY: Duration = Duration::from_secs(10);
+/// How often entries left unfinished by this instance are offered again.
+const RETRY_PENDING_EVERY: Duration = Duration::from_secs(10);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
@@ -30,7 +29,8 @@ pub struct ConsumerConfig {
     pub consumer: String,
     /// The stream for messages that are set aside, for example `kurzhaar:dead:raw`.
     pub dead_stream: String,
-    pub claim_idle: Duration,
+    /// How long the lease of a shard lives without renewal; [`LEASE_TTL`] outside tests.
+    pub lease_ttl: Duration,
 }
 
 pub struct RedisConsumer {
@@ -41,9 +41,7 @@ pub struct RedisConsumer {
     commands: OnceCell<ConnectionManager>,
     /// Used for the blocking read, so it never holds up an acknowledgement.
     reader: OnceCell<ConnectionManager>,
-    /// Set when no entry is pending for this consumer any more.
-    pending_done: AtomicBool,
-    last_claim: Mutex<Option<Instant>>,
+    leases: Leases,
 }
 
 impl RedisConsumer {
@@ -53,17 +51,20 @@ impl RedisConsumer {
         }
         let client = redis::Client::open(url)
             .map_err(|_| QueueError("the Redis URL is not valid".into()))?;
-        let streams = (0..config.shards)
+        let streams: Vec<String> = (0..config.shards)
             .map(|n| stream_name(&config.prefix, n))
             .collect();
+        if config.lease_ttl.is_zero() {
+            return Err(QueueError("the lease time must not be zero".into()));
+        }
+        let leases = Leases::new(&streams, &config.group, &config.consumer, config.lease_ttl);
         Ok(RedisConsumer {
             client,
             config,
             streams,
             commands: OnceCell::new(),
             reader: OnceCell::new(),
-            pending_done: AtomicBool::new(false),
-            last_claim: Mutex::new(None),
+            leases,
         })
     }
 
@@ -110,10 +111,11 @@ impl RedisConsumer {
             .cloned()
     }
 
-    /// `XREADGROUP` on every stream from `position` (`0` for pending, `>` for new).
+    /// `XREADGROUP` on these streams from `position` (`0` for pending, `>` for new).
     async fn xreadgroup(
         &self,
         conn: &mut ConnectionManager,
+        streams: &[String],
         max: usize,
         block: Option<Duration>,
         position: &str,
@@ -128,10 +130,10 @@ impl RedisConsumer {
             cmd.arg("BLOCK").arg(block.as_millis() as u64);
         }
         cmd.arg("STREAMS");
-        for s in &self.streams {
+        for s in streams {
             cmd.arg(s);
         }
-        for _ in &self.streams {
+        for _ in streams {
             cmd.arg(position);
         }
         let reply: Value = cmd.query_async(conn).await.map_err(err)?;
@@ -226,32 +228,63 @@ impl RedisConsumer {
         Ok(())
     }
 
-    /// Takes over entries an instance has left idle for longer than `claim_idle`.
-    async fn claim_idle(
+    /// Makes every pending entry of a shard this instance's own. The previous holder no longer
+    /// has the lease, so there is no idle time to wait for (REQ-INGEST-93JB S3).
+    async fn claim_all(
         &self,
         conn: &mut ConnectionManager,
-        max: usize,
-    ) -> Result<Vec<Delivery>, QueueError> {
-        let mut out = Vec::new();
-        for stream in &self.streams {
+        stream: &str,
+    ) -> Result<(), QueueError> {
+        let mut cursor = "0-0".to_string();
+        loop {
             let reply: Value = redis::cmd("XAUTOCLAIM")
                 .arg(stream)
                 .arg(&self.config.group)
                 .arg(&self.config.consumer)
-                .arg(self.config.claim_idle.as_millis() as u64)
-                .arg("0-0")
+                .arg(0)
+                .arg(&cursor)
                 .arg("COUNT")
-                .arg(max)
+                .arg(100)
+                // Ids only: the entries are read, and counted as delivered, right after.
+                .arg("JUSTID")
                 .query_async(conn)
                 .await
                 .map_err(err)?;
-            let Value::Array(parts) = reply else { continue };
-            if let Some(list) = parts.into_iter().nth(1) {
-                out.extend(self.entries(stream, list, conn).await?);
+            let Value::Array(parts) = reply else {
+                return Err(bad_reply());
+            };
+            cursor = parts.first().and_then(text).ok_or_else(bad_reply)?;
+            if cursor == "0-0" {
+                return Ok(());
             }
         }
-        self.count_attempts(conn, &mut out).await?;
-        Ok(out)
+    }
+
+    /// The pending entries of the shards that still have some, oldest first.
+    async fn read_pending(
+        &self,
+        conn: &mut ConnectionManager,
+        max: usize,
+    ) -> Result<Vec<Delivery>, QueueError> {
+        let draining = self.leases.draining();
+        for (stream, claimed) in &draining {
+            if !claimed {
+                self.claim_all(conn, stream).await?;
+                self.leases.claimed(stream);
+            }
+        }
+        let streams: Vec<String> = draining.into_iter().map(|(s, _)| s).collect();
+        if streams.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut pending = self.xreadgroup(conn, &streams, max, None, "0").await?;
+        for stream in &streams {
+            if !pending.iter().any(|d| &d.stream == stream) {
+                self.leases.drained(stream);
+            }
+        }
+        self.count_attempts(conn, &mut pending).await?;
+        Ok(pending)
     }
 
     async fn ack_ids(
@@ -330,32 +363,39 @@ impl Consumer for RedisConsumer {
     ) -> BoxFuture<'_, Result<Vec<Delivery>, QueueError>> {
         Box::pin(async move {
             let mut conn = self.commands().await?;
-            // Entries this consumer already holds come first, so a restart finishes its work.
-            if !self.pending_done.load(Ordering::SeqCst) {
-                let mut pending = self.xreadgroup(&mut conn, max, None, "0").await?;
-                if pending.is_empty() {
-                    self.pending_done.store(true, Ordering::SeqCst);
-                } else {
-                    self.count_attempts(&mut conn, &mut pending).await?;
-                    return Ok(pending);
-                }
+            // Asking for nothing only makes sure the group exists; to Redis a count of 0 would
+            // mean no limit.
+            if max == 0 {
+                return Ok(Vec::new());
             }
-            let due = {
-                let mut last = self.last_claim.lock().expect("claim lock");
-                let due = last.is_none_or(|t| t.elapsed() >= CLAIM_EVERY);
-                if due {
-                    *last = Some(Instant::now());
-                }
-                due
-            };
-            if due {
-                let claimed = self.claim_idle(&mut conn, max).await?;
-                if !claimed.is_empty() {
-                    return Ok(claimed);
-                }
+            // Shards change hands only here, between two batches, when nothing is in flight.
+            self.leases.balance(&mut conn).await?;
+            self.leases.retry_pending(RETRY_PENDING_EVERY);
+            // Unfinished entries come first, so the order of a session is kept.
+            let pending = self.read_pending(&mut conn, max).await?;
+            if !pending.is_empty() {
+                return Ok(pending);
+            }
+            let held = self.leases.held();
+            if held.is_empty() {
+                // A standby: every shard is read by another instance.
+                tokio::time::sleep(block.min(self.leases.renew_every())).await;
+                return Ok(Vec::new());
             }
             let mut reader = self.reader(block).await?;
-            self.xreadgroup(&mut reader, max, Some(block), ">").await
+            self.xreadgroup(&mut reader, &held, max, Some(block), ">")
+                .await
+        })
+    }
+
+    fn generation(&self) -> u64 {
+        self.leases.generation()
+    }
+
+    fn release(&self) -> BoxFuture<'_, Result<(), QueueError>> {
+        Box::pin(async move {
+            let mut conn = self.commands().await?;
+            self.leases.release(&mut conn).await
         })
     }
 

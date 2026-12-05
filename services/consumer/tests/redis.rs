@@ -36,7 +36,7 @@ async fn real_stream_end_to_end() {
                 group: "kz-raw".into(),
                 consumer: "a".into(),
                 dead_stream: dead.clone(),
-                claim_idle: Duration::from_secs(60),
+                lease_ttl: Duration::from_secs(15),
             },
         )
         .unwrap(),

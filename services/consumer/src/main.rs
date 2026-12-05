@@ -97,10 +97,27 @@ async fn main() {
     };
     tracing::info!(sink = %config.sink, listen = %config.listen, "consumer started");
     let work = tokio::spawn(runner::run(consumer, store, settings, metrics, stop));
-    let _ = tokio::signal::ctrl_c().await;
+    stop_signal().await;
     tracing::info!("stopping: finishing the inserts in flight");
     let _ = stop_tx.send(true);
     let _ = work.await;
+}
+
+/// Waits for an interrupt or, on Unix, for the termination signal a container runtime sends, so
+/// that a stop finishes the batch and releases the shards.
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        if let Ok(mut terminate) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = terminate.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 fn queue(config: &Config, url: &str) -> Result<Arc<dyn Consumer>, QueueError> {
@@ -138,7 +155,7 @@ fn queue(config: &Config, url: &str) -> Result<Arc<dyn Consumer>, QueueError> {
             group: config.group(),
             consumer: instance_name(),
             dead_stream: config.dead_stream(),
-            claim_idle: kurzhaar_queue::redis_consumer::CLAIM_IDLE,
+            lease_ttl: kurzhaar_queue::redis_consumer::LEASE_TTL,
         },
     )?;
     Ok(Arc::new(consumer))

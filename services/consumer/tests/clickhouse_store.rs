@@ -143,7 +143,7 @@ async fn envelopes_flow_from_redis_to_clickhouse_once() {
                 group: "kz-raw".into(),
                 consumer: "a".into(),
                 dead_stream: format!("{}:dead:kz-raw", r.prefix),
-                claim_idle: Duration::from_secs(60),
+                lease_ttl: Duration::from_secs(15),
             },
         )
         .unwrap(),
@@ -225,7 +225,7 @@ async fn clickhouse_down_loses_nothing() {
                 group: "kz-raw".into(),
                 consumer: "a".into(),
                 dead_stream: format!("{}:dead:kz-raw", r.prefix),
-                claim_idle: Duration::from_secs(60),
+                lease_ttl: Duration::from_secs(15),
             },
         )
         .unwrap(),
