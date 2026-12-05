@@ -41,7 +41,7 @@ One row per tracked event, in all three databases. `MergeTree`, partitioned by m
 | `referrer` | `String` | External host and path, or an internal path | event `referrer` |
 | `country` | `LowCardinality(String)` | ISO 3166-1 alpha-2, empty when unknown | envelope `country` |
 | `session_hash` | `String` | Rotating salted session hash, 32 hex characters | envelope `session` |
-| `uid_hash` | `String` | Meant to be a keyed hash of the identify id. **Today it holds the id as sent** (RISK-Q04R) | envelope `identity` |
+| `uid_hash` | `String` | Keyed hash of the identify id. **Always empty until the hashing exists** (RISK-Q04R) | none yet |
 | `screen` | `LowCardinality(String)` | Viewport `WIDTHxHEIGHT` | envelope `screen` |
 | `lang` | `LowCardinality(String)` | Browser language tag | envelope `lang` |
 | `props` | `Map(String, String)` | Custom properties | event `props` |

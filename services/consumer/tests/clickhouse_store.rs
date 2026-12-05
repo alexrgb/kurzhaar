@@ -44,6 +44,7 @@ fn campaign_parameters_leave_the_path() {
     assert_eq!(r.referrer, "https://example.org/x");
 }
 
+// verifies: REQ-PRIVACY-4P6B.S2 (an id still in a message is not stored)
 #[test]
 fn every_field_of_the_envelope_reaches_the_row() {
     let json = envelope(
@@ -63,7 +64,7 @@ fn every_field_of_the_envelope_reaches_the_row() {
             a.session_hash.as_str(),
             a.uid_hash.as_str()
         ),
-        ("DE", "abc", "uid1")
+        ("DE", "abc", "")
     );
     assert_eq!((a.screen.as_str(), a.lang.as_str()), ("1920x1080", "de"));
     assert_eq!(
