@@ -169,9 +169,9 @@ impl Config {
         self.listen
             .parse::<SocketAddr>()
             .map_err(|e| format!("listen `{}`: {e}", self.listen))?;
-        if !matches!(self.queue.as_str(), "redis" | "kafka") {
+        if !matches!(self.queue.as_str(), "redis" | "kafka" | "rabbitmq") {
             return Err(format!(
-                "unknown queue `{}`; known names: redis, kafka",
+                "unknown queue `{}`; known names: redis, kafka, rabbitmq",
                 self.queue
             ));
         }
@@ -270,6 +270,15 @@ impl Config {
     /// The Kafka topic for records this sink sets aside; the operator creates it.
     pub fn dead_topic(&self) -> String {
         format!("kurzhaar.dead.{}", self.sink)
+    }
+
+    /// The RabbitMQ queue of this sink; the operator declares it (ADR-P57F).
+    pub fn rabbit_queue(&self) -> String {
+        format!("kz.{}", self.sink)
+    }
+
+    pub fn rabbit_dead_queue(&self) -> String {
+        format!("kz.dead.{}", self.sink)
     }
 }
 
