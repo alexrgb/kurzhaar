@@ -129,3 +129,19 @@ fn kafka_can_be_selected() {
     assert_eq!(c.dead_topic(), "kurzhaar.dead.dash");
     assert!(!format!("{c:?}").contains("hunter2"));
 }
+
+// verifies: REQ-QUEUE-BMGT.S1 (rabbitmq is accepted by the consumer with a URL; each sink has its queues)
+#[test]
+fn rabbitmq_can_be_selected() {
+    let c = Config::load(None, |k| match k {
+        "KURZHAAR_CONSUMER_SINK" => Some("dash".into()),
+        "KURZHAAR_CONSUMER_QUEUE" => Some("rabbitmq".into()),
+        "KURZHAAR_CONSUMER_QUEUE_URL" => Some("amqp://u:hunter2@host:5672/%2f".into()),
+        "KURZHAAR_CONSUMER_STORE" => Some("discard".into()),
+        _ => None,
+    })
+    .unwrap();
+    assert_eq!(c.rabbit_queue(), "kz.dash");
+    assert_eq!(c.rabbit_dead_queue(), "kz.dead.dash");
+    assert!(!format!("{c:?}").contains("hunter2"));
+}
