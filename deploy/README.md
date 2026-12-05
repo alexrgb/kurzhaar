@@ -21,7 +21,7 @@ docker compose up -d --wait
 | `minimal` | 1 ClickHouse (databases `kurzhaar_raw`, `kurzhaar_api`, `kurzhaar_dashboard`), Postgres, Redis, the schema migration and 3 consumers | development, small installs |
 | `full` | 3 ClickHouse servers (RAW, API, dashboard; ADR XET8), Postgres, the schema migration. **Add one queue profile.** | production-like setups |
 | `queue-redis` | Redis (Redis Streams) and, with `full`, the three consumers | queue for `full` |
-| `queue-kafka` | Kafka, single-node KRaft | queue for `full` |
+| `queue-kafka` | Kafka, single-node KRaft, and, with `full`, topic creation and the three consumers | queue for `full` |
 | `queue-rabbitmq` | RabbitMQ with management UI | queue for `full` |
 
 ```bash
@@ -31,7 +31,7 @@ COMPOSE_PROFILES=full,queue-kafka docker compose up -d --wait
 COMPOSE_PROFILES=full,queue-rabbitmq docker compose up -d --wait
 ```
 
-Use one queue profile at a time (ADR GTN9). Only Redis has consumers so far: with `queue-kafka` or `queue-rabbitmq` the queue and the databases start, but nothing reads the queue until those backends are implemented. Stop with `docker compose down`; add `-v` to also delete all data.
+Use one queue profile at a time (ADR GTN9). Redis and Kafka have consumers; with `queue-rabbitmq` the queue and the databases start, but nothing reads the queue until that backend is implemented. Stop with `docker compose down`; add `-v` to also delete all data.
 
 ### ClickHouse on small hosts
 
@@ -138,7 +138,7 @@ The consumer's own lag and oldest-pending metrics are specified in REQ-INGEST-45
 
 ### When to move to Kafka
 
-**Kafka support is new.** The collector and the consumer both work with Kafka (below), but the compose file does not start consumers for it yet, and it has been tested only against a single plaintext broker. ADR-AYWJ describes the design. Redis Streams is the queue that is covered by compose. Moving between queues will need the old queue drained first, as for a shard-count change.
+**Kafka support is new.** The collector, the consumers and compose all work with Kafka (below), but it has been tested only against a single plaintext broker. ADR-AYWJ describes the design. Moving between queues will need the old queue drained first, as for a shard-count change.
 
 Consider Kafka when one or more of these holds (thresholds are judgement, not measured limits):
 
@@ -157,7 +157,9 @@ Stay on Redis when the formula gives a few GB or less at your retention and outa
 
 Set `KURZHAAR_COLLECTOR_QUEUE=kafka` and `KURZHAAR_COLLECTOR_QUEUE_URL`, read from the environment only: `kafka://[user:password@]host:port[,host:port]`, or `kafkas://` for TLS with the server certificate verified. A user selects SASL; `KURZHAAR_COLLECTOR_QUEUE_SASL_MECHANISM` is `SCRAM-SHA-512` (default), `SCRAM-SHA-256` or `PLAIN`. Percent-encode `@`, `:`, `/` and `%` in the user name and password. `KURZHAAR_COLLECTOR_QUEUE_TOPIC` defaults to `kurzhaar.events`; `queue_shards` is ignored.
 
-**Create the topic yourself**; Kurzhaar never creates or alters topics, and the collector is not ready while the topic is missing. For a production cluster:
+**In compose** (`COMPOSE_PROFILES=full,queue-kafka`) the one-shot `kafka-topics` container creates `kurzhaar.events` (`KAFKA_TOPIC_PARTITIONS`, default 3; `KAFKA_TOPIC_RETENTION_HOURS`, default 168) and the three dead-letter topics (kept forever), then `consumer-kafka-raw`, `consumer-kafka-api` and `consumer-kafka-dashboard` start. An existing topic is never changed: alter it with `kafka-configs.sh` or `kafka-topics.sh`. The broker has automatic topic creation off, is a single node with one replica and no authentication, and is meant for development and small installs. A collector on the host reaches it at `kafka://localhost:9094`.
+
+**Create the topic yourself** on your own cluster; Kurzhaar never creates or alters topics, and the collector is not ready while the topic is missing. For a production cluster:
 
 ```bash
 kafka-topics.sh --bootstrap-server BROKER:9092 --create --topic kurzhaar.events --partitions 6 --replication-factor 3 --config min.insync.replicas=2 --config retention.ms=604800000
@@ -185,7 +187,7 @@ The idempotent producer needs no extra ACL on Kafka 3.0 and later brokers when t
 The first `up` builds two images from this repository (`docker/rust.Dockerfile` for the consumer, `docker/schema.Dockerfile` for the schema tool); the Rust build takes a few minutes the first time and is cached after that. Set `KURZHAAR_VERSION` to tag the images.
 
 - **`schema-minimal`** (profile `minimal`) and **`schema-full`** (profile `full`) apply the migrations of `schema/` to the three databases and exit. They are idempotent, so they run on every `up`. A migration whose SQL changed after it was applied stops the container with an error (ADR S22Y).
-- **Consumers** run once per sink: `consumer-raw`, `consumer-api`, `consumer-dashboard` (with `full,queue-redis`: `consumer-full-*`). Each reads the whole Redis stream through its own consumer group (`kz-raw`, `kz-api`, `kz-dash`) and inserts into its own ClickHouse (ADR HB8W). They start after the schema is applied and Redis is healthy.
+- **Consumers** run once per sink: `consumer-raw`, `consumer-api`, `consumer-dashboard` (with `full,queue-redis`: `consumer-full-*`; with `full,queue-kafka`: `consumer-kafka-*`, see Queue: Kafka). Each reads the whole queue through its own consumer group (`kz-raw`, `kz-api`, `kz-dash`) and inserts into its own ClickHouse (ADR HB8W). They start after the schema is applied and the queue is ready.
 - The consumer's own listener (`/healthz`, `/readyz`, `/metrics`, port 9091) is **not published to the host**; read it from inside the network, for example `docker compose exec consumer-raw /usr/local/bin/service --healthcheck` for liveness, or scrape `consumer-raw:9091/metrics` from a monitoring container. `QUEUE_RETENTION_HOURS` (default 24) sets how long acknowledged messages stay in Redis.
 - Passwords are placed inside URLs (`redis://:PASSWORD@redis:6379`, `http://USER:PASSWORD@clickhouse:8123`), so use URL-safe passwords (letters, digits, `-`, `_`).
 
@@ -242,7 +244,7 @@ Named volumes, kept across restarts: `postgres-data`, `clickhouse-data` (minimal
 
 ## Environment variables
 
-Copy `compose/.env.example` to `compose/.env` (git-ignored). Every variable has a development default in the compose file, so the stack starts without a `.env`, but those defaults are public: **set your own passwords** before exposing any port. The example file documents each variable: image versions, credentials for Postgres, ClickHouse, Redis and RabbitMQ, ports, `REDIS_MAXMEMORY` and `KAFKA_HEAP_OPTS`.
+Copy `compose/.env.example` to `compose/.env` (git-ignored). Every variable has a development default in the compose file, so the stack starts without a `.env`, but those defaults are public: **set your own passwords** before exposing any port. The example file documents each variable: image versions, credentials for Postgres, ClickHouse, Redis and RabbitMQ, ports, `REDIS_MAXMEMORY`, `KAFKA_HEAP_OPTS`, `KAFKA_TOPIC_PARTITIONS` and `KAFKA_TOPIC_RETENTION_HOURS`.
 
 The minimal profile creates the three empty databases and each `full` server creates its own (`kurzhaar_raw`, `kurzhaar_api`, `kurzhaar_dashboard`); the schema is applied by the migration container (see Schema and consumers). Schema lives in a dedicated package (ADR M898). Also read by the consumers: `QUEUE_RETENTION_HOURS` and `KURZHAAR_VERSION`.
 
