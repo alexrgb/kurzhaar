@@ -27,3 +27,5 @@ Ids stored in clear text in the queue and in ClickHouse, in the RAW database for
 ## What is done about it
 
 The collector no longer puts the id into the envelope, and the consumer leaves `uid_hash` empty even for a message that still carries one (REQ-PRIVACY-4P6B.S2). Data stored before is **not** cleaned: an operator who ran an earlier build with identify has to delete those queue entries, dead letters and `uid_hash` values. Identify therefore links nothing for now. The risk stays open until the keyed hash is built; that needs a decision on where the collector gets the per-site secret. Traits sent with identify are custom properties and are still stored; their content is the site owner's responsibility (ADR-83V0).
+
+ADR-S32J (proposed) answers where the secret comes from: one master key in the environment, a derived key per site.
