@@ -1,5 +1,5 @@
-// spec: REQ-PRIVACY-4P6B
-//! Hashing of the identify id (ADR-S32J). The site owner's id may be an e-mail address, so it
+// spec: REQ-PRIVACY-4P6B, REQ-PRIVACY-0RVD
+//! Hashing of the identify id (ADR-S32J), shared by the collector and the erasure tool (ADR-HKV7). The site owner's id may be an e-mail address, so it
 //! never leaves the collector as sent: it is replaced by a keyed hash. One master key from the
 //! operator gives every site a key of its own, so the same id on two sites hashes differently
 //! and the hash is the same on every replica and every day.
