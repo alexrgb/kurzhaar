@@ -44,7 +44,31 @@ fn campaign_parameters_leave_the_path() {
     assert_eq!(r.referrer, "https://example.org/x");
 }
 
-// verifies: REQ-PRIVACY-4P6B.S2 (an id still in a message is not stored)
+// verifies: REQ-PRIVACY-4P6B.S1 (the stored value is the collector's hash)
+// verifies: REQ-PRIVACY-4P6B.S6 (a value that is not a hash is not stored)
+#[test]
+fn only_a_hash_is_stored_as_uid_hash() {
+    let event = r#"{"ts":4,"type":0,"url":"/","props":{}}"#;
+    let with = |value: &str| {
+        let json = envelope("t", 5, event)
+            .replace(r#""identity":"uid1""#, &format!(r#""uid_hash":{value}"#));
+        rows(&parse(json.as_bytes()).unwrap())[0].uid_hash.clone()
+    };
+    let hash = "94635342bea812c9b1559bdf76762e41";
+    assert_eq!(with(&format!("\"{hash}\"")), hash);
+    for bad in [
+        "\"jane@example.com\"",
+        "\"94635342BEA812C9B1559BDF76762E41\"",
+        "\"94635342bea812c9b1559bdf76762e4\"",
+        "\"94635342bea812c9b1559bdf76762e411\"",
+        "\"\"",
+        "null",
+    ] {
+        assert_eq!(with(bad), "", "{bad}");
+    }
+}
+
+// verifies: REQ-PRIVACY-4P6B.S6 (a message with the old `identity` field stores no id)
 #[test]
 fn every_field_of_the_envelope_reaches_the_row() {
     let json = envelope(

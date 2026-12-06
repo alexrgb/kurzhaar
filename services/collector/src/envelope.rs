@@ -19,7 +19,8 @@ pub struct Envelope {
     pub tz_offset: Option<i32>,
     pub screen: Option<String>,
     pub lang: Option<String>,
-    pub identity: Option<String>,
+    /// Keyed hash of the identify id, never the id (ADR-S32J).
+    pub uid_hash: Option<String>,
     /// Session hash, also the queue partition key (REQ-COLLECT-G8T0).
     pub session: String,
     /// ISO 3166-1 alpha-2 code from the country database, empty when unknown (REQ-COLLECT-82NX).
@@ -87,6 +88,8 @@ pub struct Arrival {
     pub age_ms: u64,
 }
 
+// One argument per piece of the message; a struct would only move the same list elsewhere.
+#[allow(clippy::too_many_arguments)]
 pub fn build(
     batch: Batch,
     site: &str,
@@ -95,6 +98,7 @@ pub fn build(
     detection: Detection,
     country: Option<String>,
     session: String,
+    uid_hash: Option<String>,
 ) -> Envelope {
     let received_at = arrival.received_at;
     let times = event_times(&batch.events, received_at.saturating_sub(arrival.age_ms));
@@ -117,10 +121,7 @@ pub fn build(
         tz_offset: batch.tz_offset,
         screen: batch.screen,
         lang: batch.lang,
-        // spec: REQ-PRIVACY-4P6B
-        // The id may only travel as a keyed hash with a per-site secret, which does not exist
-        // yet, so it is dropped here (RISK-Q04R).
-        identity: None,
+        uid_hash,
         session,
         country,
         detection,

@@ -46,6 +46,7 @@ fn the_documented_envelope_and_event_match_the_collector() {
         },
         Some("DE".into()),
         "session".into(),
+        Some("0".repeat(32)),
     );
     let json = serde_json::to_value(&envelope).unwrap();
     assert_eq!(keys(&json), documented("## 3. Queue envelope", "Envelope"));

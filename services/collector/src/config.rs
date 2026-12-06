@@ -74,6 +74,9 @@ pub struct Config {
     pub postgres_url: Option<Secret>,
     /// Connect to Postgres over TLS, verifying the server against the system's roots.
     pub postgres_tls: bool,
+    /// Master key for hashing identify ids: 64 hex characters. Environment only (ADR-S32J);
+    /// without it identify ids are dropped.
+    pub identity_key: Option<Secret>,
     /// Seconds between registry and salt reloads, at most 60 (REQ-COLLECT-EWYP).
     pub registry_refresh_seconds: u64,
     /// Seconds a registry snapshot counts as fresh after its last load (REQ-COLLECT-THCX).
@@ -106,6 +109,7 @@ impl Default for Config {
             queue_required_queues: vec!["kz.raw".into(), "kz.api".into(), "kz.dash".into()],
             postgres_url: None,
             postgres_tls: false,
+            identity_key: None,
             registry_refresh_seconds: 60,
             registry_grace_seconds: 3600,
             sites: Vec::new(),
@@ -125,6 +129,9 @@ impl Config {
         };
         if c.postgres_url.is_some() {
             return Err("postgres_url is set in the config file; put it in KURZHAAR_COLLECTOR_POSTGRES_URL so the password stays out of files".into());
+        }
+        if c.identity_key.is_some() {
+            return Err("identity_key is set in the config file; put it in KURZHAAR_COLLECTOR_IDENTITY_KEY so the key stays out of files".into());
         }
         if c.queue_url.is_some() {
             return Err("queue_url is set in the config file; put it in KURZHAAR_COLLECTOR_QUEUE_URL so the password stays out of files".into());
@@ -187,6 +194,9 @@ impl Config {
         if let Some(v) = get("POSTGRES_URL") {
             c.postgres_url = Some(Secret(v)).filter(|v| !v.0.is_empty());
         }
+        if let Some(v) = get("IDENTITY_KEY") {
+            c.identity_key = Some(Secret(v)).filter(|v| !v.0.is_empty());
+        }
         if let Some(v) = get("POSTGRES_TLS") {
             c.postgres_tls = matches!(v.as_str(), "1" | "true" | "yes" | "on");
         }
@@ -211,6 +221,10 @@ impl Config {
             .parse::<SocketAddr>()
             .map_err(|e| format!("metrics_listen `{}`: {e}", self.metrics_listen))?;
         self.trusted()?;
+        if let Some(key) = &self.identity_key {
+            crate::identity::IdentityKey::from_hex(key.expose())
+                .map_err(|e| format!("identity_key: {e}"))?;
+        }
         match self.queue.as_str() {
             "memory" => {}
             name @ ("redis" | "kafka" | "rabbitmq") => {

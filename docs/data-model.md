@@ -41,7 +41,7 @@ One row per tracked event, in all three databases. `MergeTree`, partitioned by m
 | `referrer` | `String` | External host and path, or an internal path | event `referrer` |
 | `country` | `LowCardinality(String)` | ISO 3166-1 alpha-2, empty when unknown | envelope `country` |
 | `session_hash` | `String` | Rotating salted session hash, 32 hex characters | envelope `session` |
-| `uid_hash` | `String` | Keyed hash of the identify id. **Always empty until the hashing exists** (RISK-Q04R) | none yet |
+| `uid_hash` | `String` | Keyed hash of the identify id (ADR-S32J): 32 lowercase hex characters, empty when the batch had no id or the collector has no identity key | envelope `uid_hash` |
 | `screen` | `LowCardinality(String)` | Viewport `WIDTHxHEIGHT` | envelope `screen` |
 | `lang` | `LowCardinality(String)` | Browser language tag | envelope `lang` |
 | `props` | `Map(String, String)` | Custom properties | event `props` |
@@ -179,7 +179,7 @@ Only what the records already say is listed. Table names, types and relations ar
 
 | Entity | Known attributes | Decided in |
 | --- | --- | --- |
-| Site | id, enabled, deleted; a per-site secret for identify hashes | ADR-DW71, ADR-83V0 |
+| Site | id, enabled, deleted (the identify key of a site is derived from the collector's master key, not stored) | ADR-DW71, ADR-S32J |
 | Site key | public key, site | ADR-DW71 |
 | Session salt | day, 32 random bytes; unlogged table; removed within ten minutes after its day | ADR-D3BB, ADR-DW71 |
 | API key | hash, short prefix, scopes, allowed sites, `created_at`, `last_used_at`, `expires_at` (optional), `revoked_at` | ADR-0GM5 |

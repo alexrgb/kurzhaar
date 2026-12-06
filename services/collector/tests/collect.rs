@@ -3,11 +3,12 @@ use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
-use kurzhaar_collector::config::{Config, Site};
+use kurzhaar_collector::config::{Config, Secret, Site};
 use kurzhaar_collector::{public_router, AppState};
 use kurzhaar_core::detect::{CachedDetector, UaparserDetector};
 use kurzhaar_queue::MemoryQueue;
 use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tower::ServiceExt;
 
@@ -34,6 +35,10 @@ fn detector() -> Arc<CachedDetector<UaparserDetector>> {
 }
 
 fn rig_with(edit: impl FnOnce(&mut Config)) -> Rig {
+    rig_at(NOW, edit)
+}
+
+fn rig_at(now: u64, edit: impl FnOnce(&mut Config)) -> Rig {
     let mut config = Config {
         sites: vec![Site {
             key: "abc".into(),
@@ -44,7 +49,7 @@ fn rig_with(edit: impl FnOnce(&mut Config)) -> Rig {
     edit(&mut config);
     let queue = Arc::new(MemoryQueue::new());
     let state = Arc::new(
-        AppState::new(config, queue.clone(), detector(), Arc::new(|| NOW)).expect("config"),
+        AppState::new(config, queue.clone(), detector(), Arc::new(move || now)).expect("config"),
     );
     Rig {
         app: public_router(state.clone()),
@@ -662,7 +667,7 @@ async fn the_age_does_not_change_the_token() {
 
 // verifies: REQ-PRIVACY-4P6B.S2 (without a per-site secret the identify id does not reach the queue)
 #[tokio::test]
-async fn the_identify_id_does_not_reach_the_queue() {
+async fn the_identify_id_does_not_reach_the_queue_without_a_key() {
     let r = rig();
     let body = "v::1|k::abc|i::jane%40example.com\nts::1000|y::2|p.plan::pro\nd::1|u::/";
     let (status, _, _) = send(&r, post(body, "192.0.2.7")).await;
@@ -672,8 +677,97 @@ async fn the_identify_id_does_not_reach_the_queue() {
     let text = String::from_utf8(messages[0].payload.clone()).unwrap();
     assert!(!text.contains("jane"), "{text}");
     let message = &queued(&r)[0];
-    assert!(message["identity"].is_null());
+    assert!(message["uid_hash"].is_null());
+    assert!(message.get("identity").is_none(), "{text}");
+    assert_eq!(r.state.metrics.identity_dropped.load(Ordering::Relaxed), 1);
     // The identify event itself and its traits are kept.
     assert_eq!(message["events"][0]["type"], 2);
     assert_eq!(message["events"][0]["props"]["plan"], "pro");
+}
+
+const IDENTITY_VECTORS: &str = include_str!("../../../contracts/identity/vectors.json");
+
+fn identity_rig() -> Rig {
+    let vectors: serde_json::Value = serde_json::from_str(IDENTITY_VECTORS).unwrap();
+    let key = vectors["master_key_hex"].as_str().unwrap().to_string();
+    rig_with(|c| {
+        c.identity_key = Some(Secret::new(key));
+        c.sites.push(Site {
+            key: "xyz".into(),
+            id: "other".into(),
+        });
+        // The vectors use the site ids `acme` and `other`.
+        c.sites[0].id = "acme".into();
+    })
+}
+
+fn identify_body(key: &str, id: &str) -> String {
+    format!("v::1|k::{key}|i::{id}\nts::1000|y::2")
+}
+
+// verifies: REQ-PRIVACY-4P6B.S1 (the stored value is the keyed hash and not the id)
+// verifies: REQ-PRIVACY-4P6B.S3 (each site has its own key; values equal the shared vectors)
+#[tokio::test]
+async fn the_identify_id_is_hashed_as_in_the_shared_vectors() {
+    let vectors: serde_json::Value = serde_json::from_str(IDENTITY_VECTORS).unwrap();
+    for v in vectors["vectors"].as_array().unwrap() {
+        let r = identity_rig();
+        let key = if v["site"] == "acme" { "abc" } else { "xyz" };
+        let id = v["id"].as_str().unwrap();
+        let encoded: String = id.bytes().map(|b| format!("%{b:02X}")).collect();
+        let (status, _, _) = send(&r, post(&identify_body(key, &encoded), "192.0.2.7")).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let text = String::from_utf8(r.queue.messages()[0].payload.clone()).unwrap();
+        assert!(!text.contains(id.trim()), "{text}");
+        assert_eq!(queued(&r)[0]["uid_hash"], v["uid_hash"], "{id}");
+        assert_eq!(r.state.metrics.identity_dropped.load(Ordering::Relaxed), 0);
+    }
+}
+
+// verifies: REQ-PRIVACY-4P6B.S4 (two collectors with one key give one value, on any day)
+#[tokio::test]
+async fn the_hash_is_the_same_on_another_collector_and_day() {
+    let vectors: serde_json::Value = serde_json::from_str(IDENTITY_VECTORS).unwrap();
+    let key = vectors["master_key_hex"].as_str().unwrap().to_string();
+    let on = |now: u64| {
+        let key = key.clone();
+        rig_at(now, move |c| {
+            c.identity_key = Some(Secret::new(key));
+            c.sites[0].id = "acme".into();
+        })
+    };
+    let a = on(NOW);
+    let b = on(NOW + 3 * 86_400_000);
+    send(&a, post(&identify_body("abc", "user-42"), "192.0.2.7")).await;
+    send(&b, post(&identify_body("abc", "user-42"), "198.51.100.9")).await;
+    assert_eq!(queued(&a)[0]["uid_hash"], queued(&b)[0]["uid_hash"]);
+    // The session hash does change, as it should.
+    assert_ne!(queued(&a)[0]["session"], queued(&b)[0]["session"]);
+}
+
+// verifies: REQ-PRIVACY-4P6B.S5 (an unusable key stops the start and is not printed)
+#[test]
+fn an_unusable_identity_key_is_refused_without_being_printed() {
+    for bad in [
+        "short-secret-value",
+        &"zz".repeat(32),
+        &"ab".repeat(31),
+        &"ab".repeat(33),
+    ] {
+        let bad = bad.to_string();
+        let err = Config::load(None, |k| {
+            (k == "KURZHAAR_COLLECTOR_IDENTITY_KEY").then(|| bad.clone())
+        })
+        .unwrap_err();
+        assert!(err.contains("identity_key"), "{err}");
+        assert!(!err.contains(&bad), "{err}");
+    }
+    let good = "ab".repeat(32);
+    let c = Config::load(None, |k| {
+        (k == "KURZHAAR_COLLECTOR_IDENTITY_KEY").then(|| good.clone())
+    })
+    .unwrap();
+    assert!(!format!("{c:?}").contains(&good));
+    let err = Config::load(Some(&format!("identity_key = \"{good}\"")), |_| None).unwrap_err();
+    assert!(!err.contains(&good), "{err}");
 }

@@ -87,7 +87,7 @@ interface Envelope {
   tz_offset: number | null;
   screen: string | null;
   lang: string | null;
-  identity: string | null;        // always null until keyed hashing exists (RISK-Q04R)
+  uid_hash: string | null;        // keyed hash of the identify id, 32 hex characters; null without an identity key (ADR-S32J)
   session: string;                // session hash, also the partition key
   country: string | null;
   browser: string;

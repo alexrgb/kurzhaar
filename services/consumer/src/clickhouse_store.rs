@@ -62,6 +62,11 @@ impl Store for ClickhouseStore {
     }
 }
 
+/// 32 lowercase hexadecimal characters (ADR-S32J).
+fn is_hash(text: &str) -> bool {
+    text.len() == 32 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// The longest campaign value kept; longer ones are cut.
 const MAX_CAMPAIGN_CHARS: usize = 256;
 
@@ -83,9 +88,13 @@ fn row(env: &Envelope, e: &Event) -> EventRow {
         country: env.country.clone().unwrap_or_default(),
         session_hash: env.session.clone(),
         // spec: REQ-PRIVACY-4P6B
-        // Left empty until the collector sends a keyed hash: a message from an earlier build
-        // carries the id as sent (RISK-Q04R).
-        uid_hash: String::new(),
+        // Only a value shaped like the collector's hash is stored; anything else is dropped.
+        uid_hash: env
+            .uid_hash
+            .as_deref()
+            .filter(|h| is_hash(h))
+            .unwrap_or_default()
+            .to_string(),
         screen: env.screen.clone().unwrap_or_default(),
         lang: env.lang.clone().unwrap_or_default(),
         props: e
