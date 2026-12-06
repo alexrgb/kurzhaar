@@ -18,8 +18,8 @@ Two facts shape the job. `uid_hash` is set only on events of batches sent after 
 
 ## Decision
 
-- **A command-line tool in TypeScript, `tools/erasure`.** It holds the logic as a library that the admin backend will call later, so the command and the future button do the same thing (ADR-4GM5, ADR-03W7). The command needs the site id and the id as the site sent it. The id is read from standard input, never from an argument, so it stays out of shell history and process lists; `--hash` takes an already hashed value instead.
-- **The hash.** The tool derives `uid_hash` exactly as ADR-S32J defines it and runs the shared vectors in `contracts/identity`. It is given every master key still in use, current first, in `KURZHAAR_ERASE_IDENTITY_KEYS` (comma separated, environment only), and looks for the id under each of them.
+- **A command-line tool in Rust, `kurzhaar-erase`, in `services/erasure`.** Deleting events is work on the data store, so it belongs to the Rust side (ADR-4GM5), next to the ClickHouse client the consumer uses. It is a separate binary with its own ClickHouse accounts, not part of the admin backend: a web application that anyone can reach should not hold the right to delete all events. When the admin backend exists it adds the request form, the table of requests, the permissions and the Postgres audit log, and starts this tool (or a small HTTP interface of it) to do the work. The command needs the site id and the id as the site sent it. The id is read from standard input, never from an argument, so it stays out of shell history and process lists; `--hash` takes an already hashed value instead.
+- **The hash.** The tool derives `uid_hash` with the same code as the collector: the hashing moves out of the collector into a shared crate, and both run the vectors in `contracts/identity`. It is given every master key still in use, current first, in `KURZHAAR_ERASE_IDENTITY_KEYS` (comma separated, environment only), and looks for the id under each of them.
 - **What is deleted.** In each cluster, for the site: every event with a matching `uid_hash`, and every event of a session hash that has at least one such event. The second part removes the events before the identify call. A session hash is salted per day, so it belongs to one browser and one day; two visitors behind one address with one browser share it (ADR-D3BB), so such a neighbour's events of that day are removed too. This is accepted: erasing too much is the safe direction.
 - **How.** One `ALTER TABLE ... DELETE` mutation per cluster on the `events` table, which rewrites the affected parts and so removes the rows physically. The tool waits until `system.mutations` reports it done, with a timeout, then counts again and requires zero matching rows. It never uses `DELETE FROM`.
 - **Clusters are independent.** Each cluster has its own URL, user and password (`KURZHAAR_ERASE_<RAW|API|DASHBOARD>_URL`, `_USER`, `_PASSWORD`); unset URLs fall back to `CLICKHOUSE_URL` and the database names of `schema/targets.json`. A cluster that fails does not stop the others. The command exits non-zero unless all three succeeded, and running the same request again is safe, because deleting nothing is a success. That is the retry.
@@ -33,7 +33,8 @@ Two facts shape the job. `uid_hash` is set only on events of batches sent after 
 - **Lightweight `DELETE FROM`.** Rows would be hidden at once, but the data would stay on disk for an unknown time, which does not honour erasure.
 - **Deleting only rows with the hash.** It would leave the events before the identify call, which belong to the same person.
 - **Waiting for the admin backend.** It would leave RISK-QETX and RISK-Q04R open for as long as that takes.
-- **A Rust tool.** The hashing exists in Rust, but the admin backend that will call this is TypeScript, and the two languages are kept in step by the shared vectors anyway.
+- **A TypeScript tool.** The admin backend will be TypeScript, but the tool would need a second implementation of the hash, which must never differ from the collector's, and a Node runtime next to the data services.
+- **Doing the deletion inside the admin backend.** It does not exist yet, and it would give an internet-facing application the right to delete every event (ADR-M1DT keeps events out of the admin's reach).
 
 ## Consequences
 
@@ -42,3 +43,5 @@ Two facts shape the job. `uid_hash` is set only on events of batches sent after 
 - A lost or changed key means the events cannot be found by id, as ADR-S32J says.
 - Visitors who share a session hash with the person lose their events of that day.
 - The audit record starts as a file and moves to Postgres later; the entries must be importable.
+- The admin backend will start the tool rather than call it as a library, which is a little less convenient and is accepted for a rare action.
+- The identity hashing becomes a shared crate; the collector's behaviour does not change.
