@@ -1,7 +1,7 @@
 ---
 id: ADR-HKV7
 type: adr
-status: proposed
+status: accepted
 links:
   refines:
     - ADR-83V0
