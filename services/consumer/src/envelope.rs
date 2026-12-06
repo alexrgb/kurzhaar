@@ -20,7 +20,9 @@ pub struct Envelope {
     pub tz_offset: Option<i32>,
     pub screen: Option<String>,
     pub lang: Option<String>,
-    pub identity: Option<String>,
+    /// Keyed hash of the identify id from the collector. A message from before ADR-S32J has an
+    /// `identity` field instead; it is not read, so a raw id is never stored.
+    pub uid_hash: Option<String>,
     pub session: String,
     pub country: Option<String>,
     pub browser: Option<String>,

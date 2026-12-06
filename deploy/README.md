@@ -264,6 +264,26 @@ If Postgres is unreachable, the collector keeps accepting batches from the last 
 
 Salts are session secrets for one day. Keep the salt table out of database dumps (for example `pg_dump --exclude-table-data=session_salts`) and do not copy the data directory of a running server to long-term storage; the software cannot remove salts from backups you keep.
 
+## Identify ids
+
+A site can call `identify` with an id of its own, which may be an e-mail address. The collector never stores or queues the id: it stores `uid_hash`, a keyed hash of it, so the same user has the same hash on every replica and day (ADR-S32J).
+
+Set one master key for every collector replica:
+
+```bash
+openssl rand -hex 32   # 64 hex characters; put it in KURZHAAR_COLLECTOR_IDENTITY_KEY
+```
+
+- The key is read from the environment only; the collector refuses to start with a value that is not 64 hex characters, and never prints it.
+- Each site gets its own key derived from it, so one id hashes differently on two sites.
+- **Keep the key out of database dumps, and keep a copy.** With the key and the database, someone can test whether a guessed id appears. Without the key, events cannot be found by identity any more, so a deletion by identity (ADR-83V0) needs it.
+- Change the key only if it leaked, and keep every earlier key for as long as events hashed with it are stored.
+- Without a key the id is dropped and `kurzhaar_collector_identity_dropped_total` counts the batches; the collector logs this once at start.
+- Events before the identify call in a visit, and everything collected while no key was set, carry no hash.
+- Traits sent with identify are custom properties and are stored as sent.
+
+An earlier build kept the id as sent in queue messages, dead letters and `uid_hash`. This version ignores the old field, but does not remove what is already stored: delete those queue entries, dead letters and values yourself.
+
 ## Ports
 
 All ports bind to `127.0.0.1` by default. Set `BIND_ADDRESS=0.0.0.0` only behind a firewall.

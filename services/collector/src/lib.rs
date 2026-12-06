@@ -4,6 +4,7 @@ pub mod clientip;
 pub mod config;
 pub mod country;
 pub mod envelope;
+pub mod identity;
 pub mod postgres;
 pub mod ratelimit;
 pub mod registry;
@@ -45,6 +46,8 @@ pub struct Metrics {
     /// Registry loads from Postgres, failed ones and successful ones.
     pub registry_loads: AtomicU64,
     pub registry_load_failures: AtomicU64,
+    /// Batches whose identify id was dropped because no identity key is set (ADR-S32J).
+    pub identity_dropped: AtomicU64,
     /// Days for which no Postgres salt was found and a random one was made (REQ-COLLECT-8ERQ).
     pub salt_fallbacks: Arc<AtomicU64>,
 }
@@ -70,6 +73,7 @@ impl Metrics {
             ("registry_unavailable_batches", &self.registry_unavailable),
             ("registry_loads", &self.registry_loads),
             ("registry_load_failures", &self.registry_load_failures),
+            ("identity_dropped", &self.identity_dropped),
             ("salt_fallback", &*self.salt_fallbacks),
         ] {
             out.push_str(&format!(
@@ -103,6 +107,8 @@ pub struct AppState {
     pub detector: Arc<dyn Detector>,
     pub country: Arc<CountryDb>,
     pub salts: Arc<dyn SaltSource>,
+    /// Hashes identify ids; `None` drops them (ADR-S32J).
+    pub identity: Option<identity::IdentityKey>,
     pub limiter: RateLimiter,
     pub metrics: Arc<Metrics>,
     pub clock: Clock,
@@ -116,7 +122,13 @@ impl AppState {
         clock: Clock,
     ) -> Result<AppState, String> {
         config.validate()?;
+        let identity = config
+            .identity_key
+            .as_ref()
+            .map(|k| identity::IdentityKey::from_hex(k.expose()))
+            .transpose()?;
         Ok(AppState {
+            identity,
             registry: Arc::new(Registry::fixed(
                 config
                     .sites
@@ -301,6 +313,16 @@ async fn collect(State(s): State<Arc<AppState>>, req: Request<Body>) -> Response
         client,
         user_agent,
     );
+    // The id is hashed with the site's key, or dropped when the operator has set no key
+    // (REQ-PRIVACY-4P6B).
+    let uid_hash = match (&s.identity, batch.identity.as_deref()) {
+        (Some(key), Some(id)) => key.hash(site, id),
+        (None, Some(id)) if !id.is_empty() => {
+            s.metrics.identity_dropped.fetch_add(1, Ordering::Relaxed);
+            None
+        }
+        _ => None,
+    };
     let message = envelope::build(
         batch,
         site,
@@ -312,6 +334,7 @@ async fn collect(State(s): State<Arc<AppState>>, req: Request<Body>) -> Response
         detection,
         country,
         session.clone(),
+        uid_hash,
     );
     let payload = match serde_json::to_vec(&message) {
         Ok(p) => p,

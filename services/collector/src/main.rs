@@ -88,6 +88,11 @@ async fn main() {
             Arc::new(CountryDb::disabled())
         }
     };
+    if config.identity_key.is_none() {
+        tracing::warn!(
+            "no identity key configured: identify ids are dropped (set KURZHAAR_COLLECTOR_IDENTITY_KEY)"
+        );
+    }
     let postgres = config.postgres_url.clone().map(|url| {
         (
             kurzhaar_collector::postgres::Settings {

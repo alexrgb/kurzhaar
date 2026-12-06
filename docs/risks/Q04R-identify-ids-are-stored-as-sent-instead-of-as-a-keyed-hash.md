@@ -2,7 +2,7 @@
 id: RISK-Q04R
 type: risk
 status: open
-likelihood: high
+likelihood: low
 impact: high
 owner: alexrgb
 date: 2026-12-05
@@ -26,6 +26,4 @@ Ids stored in clear text in the queue and in ClickHouse, in the RAW database for
 
 ## What is done about it
 
-The collector no longer puts the id into the envelope, and the consumer leaves `uid_hash` empty even for a message that still carries one (REQ-PRIVACY-4P6B.S2). Data stored before is **not** cleaned: an operator who ran an earlier build with identify has to delete those queue entries, dead letters and `uid_hash` values. Identify therefore links nothing for now. The risk stays open until the keyed hash is built; that needs a decision on where the collector gets the per-site secret. Traits sent with identify are custom properties and are still stored; their content is the site owner's responsibility (ADR-83V0).
-
-ADR-S32J (accepted) answers where the secret comes from: one master key in the environment, a derived key per site.
+The collector hashes the id with a per-site key derived from a master key the operator sets (ADR-S32J, REQ-PRIVACY-4P6B). Without a key the id is dropped and counted. The envelope carries only `uid_hash`; the consumer ignores the old `identity` field and stores a value only if it is 32 lowercase hex characters, so a message from an earlier build cannot put a raw id into ClickHouse. Data stored by an earlier build is **not** cleaned: an operator who ran it with identify has to delete those queue entries, dead letters and `uid_hash` values (`deploy/README.md`). Traits sent with identify are custom properties and are still stored; their content is the site owner's responsibility (ADR-83V0). The risk stays open until the deletion job can find events by `uid_hash` and the key is covered by the operator documentation of backups.
