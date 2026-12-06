@@ -29,4 +29,4 @@ Legal exposure and loss of user trust.
 
 ## What is done about it
 
-Deletion is an audited job that tracks per-cluster completion and is retried until all clusters confirm.
+Deletion is an audited job that tracks per-cluster completion and is retried until all clusters confirm. ADR-HKV7 (accepted) fixes how: one command, each cluster independent, a repeat of the same request is the retry.
