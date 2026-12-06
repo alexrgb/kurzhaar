@@ -23,6 +23,7 @@ getrandom = "0.3"
 hmac = "0.12"
 ipnet = "2"
 kurzhaar-core = { path = "../../crates/core" }
+kurzhaar-identity = { path = "../../crates/identity" }
 kurzhaar-protocol = { path = "../../crates/protocol" }
 kurzhaar-queue = { path = "../../crates/queue" }
 maxminddb = "0.33"

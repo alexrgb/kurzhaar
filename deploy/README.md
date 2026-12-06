@@ -284,6 +284,37 @@ openssl rand -hex 32   # 64 hex characters; put it in KURZHAAR_COLLECTOR_IDENTIT
 
 An earlier build kept the id as sent in queue messages, dead letters and `uid_hash`. This version ignores the old field, but does not remove what is already stored: delete those queue entries, dead letters and values yourself.
 
+## Deleting one person's events
+
+`kurzhaar-erase` removes a person's events from the raw, API and dashboard databases (ADR-HKV7). Build it like the other Rust services: `--build-arg PACKAGE=kurzhaar-erasure --build-arg BIN=kurzhaar-erase`. It is a command for an operator, not a service, and it is separate from the admin backend on purpose: the account it uses can delete events.
+
+```bash
+export KURZHAAR_ERASE_AUDIT_FILE=/secure/place/erasures.jsonl
+export KURZHAAR_ERASE_IDENTITY_KEYS=CURRENT_KEY,EARLIER_KEY      # 64 hex characters each
+export CLICKHOUSE_URL=http://clickhouse:8123 CLICKHOUSE_USER=eraser CLICKHOUSE_PASSWORD=...
+printf '%s\n' 'anna@example.com' | kurzhaar-erase --site acme --actor "your name" --dry-run
+printf '%s\n' 'anna@example.com' | kurzhaar-erase --site acme --actor "your name"
+```
+
+- **The id** is read from standard input as the site sent it, upper and lower case and spaces included; only the final line break is dropped. No option takes the id, so it stays out of process lists. `--hash` takes the 32 character `uid_hash` instead, for when the id is not known.
+- **The keys** are the master keys of the collector (ADR-S32J), the current one first. List every earlier key whose events are still stored: the person is looked for under each.
+- **What goes:** in the given site, every event with the person's hash and every event of a session that had one, so the events before the identify call go too. A visitor who shares that session hash (same address and browser, same day) loses that day's events as well. Rollups are not rewritten.
+- **How:** one `ALTER TABLE events DELETE` per database, which rewrites the affected parts and removes the rows from disk. On a large raw database this can take long; set `KURZHAAR_ERASE_TIMEOUT_SECONDS` (default 3600). If the wait ends first, the mutation keeps running and the request can be repeated.
+- **Databases** are separate: `KURZHAAR_ERASE_RAW_URL`, `_API_URL` and `_DASHBOARD_URL`, each with `_USER`, `_PASSWORD` and `_DATABASE`. Unset values fall back to `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` and the database names `kurzhaar_raw`, `kurzhaar_api`, `kurzhaar_dashboard`. A database that fails does not stop the others; the command then exits with 1, and running it again is safe and finishes the job.
+- **The record:** one line of JSON per request is appended to `KURZHAAR_ERASE_AUDIT_FILE` (required): request id, time, actor, site, the first eight characters of the hash, and per database the status and counts. The id and the full hash are never written. Keep the file somewhere only appended to and backed up.
+- **The account** needs `SELECT` and `ALTER DELETE` on `events` in its database and `SELECT` on `system.mutations`, and nothing else:
+
+```sql
+CREATE USER eraser IDENTIFIED BY '...';
+GRANT SELECT, ALTER DELETE ON kurzhaar_raw.events TO eraser;
+GRANT SELECT, ALTER DELETE ON kurzhaar_api.events TO eraser;
+GRANT SELECT, ALTER DELETE ON kurzhaar_dashboard.events TO eraser;
+GRANT SELECT ON system.mutations TO eraser;
+```
+
+- **Queues are not read.** Messages still in the queue or in dead letters can bring the events back when they are inserted. Run the request again once the queues have drained.
+- **Not covered:** custom event properties and traits that hold the person's data under other names, and backups of ClickHouse.
+
 ## Ports
 
 All ports bind to `127.0.0.1` by default. Set `BIND_ADDRESS=0.0.0.0` only behind a firewall.

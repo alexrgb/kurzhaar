@@ -222,7 +222,7 @@ impl Config {
             .map_err(|e| format!("metrics_listen `{}`: {e}", self.metrics_listen))?;
         self.trusted()?;
         if let Some(key) = &self.identity_key {
-            crate::identity::IdentityKey::from_hex(key.expose())
+            kurzhaar_identity::IdentityKey::from_hex(key.expose())
                 .map_err(|e| format!("identity_key: {e}"))?;
         }
         match self.queue.as_str() {
