@@ -7,10 +7,13 @@
     "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
-    "noEmit": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
     "allowImportingTsExtensions": true,
-    "verbatimModuleSyntax": true,
-    "erasableSyntaxOnly": true,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": ".",
+    "outDir": "dist",
+    "sourceMap": true,
     "skipLibCheck": true
   },
   "include": ["src", "test"]

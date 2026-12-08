@@ -27,8 +27,10 @@ export interface TestDb {
   admin: pg.Client;
   /** URL of the migration role, which owns the database and may create roles but is no superuser. */
   migrateUrl: string;
-  /** A new login role that is a member of `group` only. */
+  /** A new login role that is a member of `group` only, connected. */
   login(group: string): Promise<pg.Client>;
+  /** The URL of a new login role that is a member of `group` only. */
+  loginUrl(group: string): Promise<string>;
   drop(): Promise<void>;
 }
 
@@ -42,23 +44,28 @@ export async function createDb(): Promise<TestDb> {
   const admin = await connect(urlFor(new URL(SERVER_URL!).username, decodeURIComponent(new URL(SERVER_URL!).password), name));
   const logins: string[] = [];
   const clients: pg.Client[] = [];
-  return {
+  const db: TestDb = {
     name,
     admin,
     migrateUrl: urlFor(owner, 'pw', name),
-    async login(group) {
+    async loginUrl(group) {
       const role = `kz_login_${n}_${logins.length}`;
       logins.push(role);
       await server.query(`CREATE ROLE ${role} LOGIN PASSWORD 'pw' IN ROLE ${group}`);
-      const c = await connect(urlFor(role, 'pw', name));
+      return urlFor(role, 'pw', name);
+    },
+    async login(group) {
+      const c = await connect(await db.loginUrl(group));
       clients.push(c);
       return c;
     },
     async drop() {
       await Promise.all([...clients, admin].map((c) => c.end()));
       await server.query(`DROP DATABASE ${name} WITH (FORCE)`);
+      // A pool of a test may still hold a connection; FORCE ended it, so the role can go.
       for (const r of [...logins, owner]) await server.query(`DROP ROLE ${r}`);
       await server.end();
     },
   };
+  return db;
 }
