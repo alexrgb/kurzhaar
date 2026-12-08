@@ -1,0 +1,22 @@
+{
+  "name": "@kurzhaar/admin-api",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Admin backend: owns the Postgres metadata schema, its migrations and the admin API (ADR-5F8M)",
+  "type": "module",
+  "bin": { "kurzhaar-admin": "src/cli.ts" },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test --test-timeout=60000 test/*.test.ts",
+    "migrate": "node src/cli.ts migrate"
+  },
+  "dependencies": {
+    "pg": "^8.16.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.0",
+    "typescript": "^5.9.3"
+  }
+}

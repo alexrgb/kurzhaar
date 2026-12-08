@@ -113,12 +113,27 @@ links:
     - REQ-PRIVACY-E4TN
     - RISK-FP70
     - RISK-BZY4
+    - REQ-ADMIN-91Y8
+    - REQ-ADMIN-7GC4
+    - REQ-ADMIN-M6W0
+    - REQ-ADMIN-2F2V
+    - REQ-ADMIN-A5AQ
+    - REQ-ADMIN-X930
+    - REQ-ADMIN-NP2N
+    - REQ-ADMIN-ZSQR
+    - REQ-ADMIN-PFAE
+    - REQ-ADMIN-AQKQ
+    - REQ-ADMIN-0FJJ
+    - REQ-ADMIN-8YFB
+    - REQ-ADMIN-KB5M
+    - REQ-ADMIN-1D0D
+    - REQ-ADMIN-Y9T1
 ---
 # TP-EZF5: Kurzhaar master test plan
 
 ## Scope
 
-In scope for the first documented version: the wire protocol, the tracker (including engagement, automatic events, Web Vitals, tags, tracker version and timezone offset), the collector (including device classes and campaign fields), visit metrics, API key authentication, privacy guarantees and metric consistency between the API and dashboard clusters. Not yet covered: the admin and dashboard user interfaces, the WebSocket service, the MCP server, mobile SDKs and export of events older than 30 days (see the technical debt entry). Plans for those areas are added when their requirements are written.
+In scope for the first documented version: the wire protocol, the tracker (including engagement, automatic events, Web Vitals, tags, tracker version and timezone offset), the collector (including device classes and campaign fields), visit metrics, API key authentication, privacy guarantees and metric consistency between the API and dashboard clusters. Not yet covered: the admin web app and the dashboard user interface, the WebSocket service, the MCP server, mobile SDKs and export of events older than 30 days (see the technical debt entry). Plans for those areas are added when their requirements are written.
 
 ## Approach
 
@@ -144,6 +159,10 @@ Every requirement scenario must be verified by at least one automated test that 
 - Shard ownership: two instances of one sink on a real Redis with one and with four shards: one reader per shard, one visit id for one session, takeover with pending entries first, clean and lost leases, and a visit that stays whole across a Redis takeover, a Kafka rebalance and a RabbitMQ standby takeover (REQ-INGEST-93JB, REQ-INGEST-THQ5). Planned with ADR-EEQX.
 - Identify hashing: shared vectors in `contracts/identity`; the collector with and without a key, with an unusable key and with two sites; the queue message and the stored event hold the hash and never the id; a consumer given an old message with a raw id stores nothing (REQ-PRIVACY-4P6B). Planned with ADR-S32J.
 - Erasure: the `kurzhaar-erase` binary against a real ClickHouse with three databases: events with and without the hash in one session, a neighbour session, another site, a retired key, a dry run, one cluster down then back, the audit file and the output free of the id, and the shared hash vectors (REQ-PRIVACY-0RVD, RISK-QETX). Planned with ADR-HKV7.
+- Admin schema: the migrations against a real Postgres 17 at `KURZHAAR_TEST_POSTGRES_URL`, each test in its own database: fresh and repeated runs, a changed file, a failing migration, the three group roles and what each can and cannot do, the unlogged salt table, the views and their filters, notifications on commit and none after a rollback, and the collector's registry tests running on the same migrations (REQ-ADMIN-91Y8, REQ-ADMIN-7GC4, REQ-ADMIN-M6W0). Planned with ADR-5F8M.
+- Admin jobs: the salt jobs with a controlled clock against a real Postgres: an empty table, an existing salt, two runners at once, the cleanup ten minutes after a day, and a run while Postgres is down (REQ-ADMIN-2F2V, REQ-PRIVACY-E4TN).
+- Admin API: the NestJS service over HTTP against a real Postgres: sites and site keys, API keys with the shared vectors in `contracts/api-keys` (also run by `crates/auth`), sign-in, refresh rotation and reuse, CSRF, rate limits, every role against every endpoint, the last owner, the bootstrap command, audit entries in the same transaction and refused updates of the audit log, a scan of logs and responses for secrets, and the generated OpenAPI document against the committed one (REQ-ADMIN-A5AQ, REQ-ADMIN-X930, REQ-ADMIN-NP2N, REQ-ADMIN-ZSQR, REQ-ADMIN-PFAE, REQ-ADMIN-AQKQ, REQ-ADMIN-0FJJ, REQ-ADMIN-8YFB, REQ-ADMIN-KB5M, REQ-ADMIN-1D0D, REQ-AUTH-SBHM, REQ-AUTH-B798, REQ-AUTH-ZDDT).
+- Admin in compose: the `minimal` profile from an empty volume up to a site created through the API and a batch accepted by the collector (REQ-ADMIN-Y9T1).
 - Integration: collector, queue, consumers and ClickHouse in Docker, including redelivery and queue outage cases, for each supported queue.
 - Language: `pnpm typecheck` runs strict TypeScript checks in every package, and a CI step fails when a `.js`, `.mjs`, `.cjs` or `.jsx` source file is tracked (REQ-TRACKER-2D61).
 - Contract: each service is checked against its OpenAPI document.

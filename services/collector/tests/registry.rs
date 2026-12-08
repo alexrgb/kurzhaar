@@ -14,12 +14,20 @@ use kurzhaar_core::detect::{Detection, Detector, DeviceClass, Signals};
 use kurzhaar_queue::MemoryQueue;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio_postgres::{Client, NoTls};
 use tower::ServiceExt;
 
-const NOW: u64 = 1_800_000_000_000;
+/// The real time: the view `collector_salts` keeps today's and tomorrow's salts by the
+/// clock of Postgres, so the collector's clock must agree with it.
+static NOW: LazyLock<u64> = LazyLock::new(|| {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+});
 const DAY: u64 = 86_400_000;
 const BATCH: &str = "v::1|k::abc\nts::1000|u::/";
 
@@ -45,6 +53,22 @@ struct Db {
     admin_url: String,
     name: String,
     role: String,
+}
+
+/// The SQL files of `apps/admin/api/migrations`, in order.
+fn admin_migrations() -> Vec<String> {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/admin/api/migrations");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .expect("admin migrations")
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "sql"))
+        .collect();
+    files.sort();
+    files
+        .iter()
+        .map(|p| std::fs::read_to_string(p).unwrap())
+        .collect()
 }
 
 async fn connect(url: &str) -> Client {
@@ -96,18 +120,14 @@ impl Db {
             .await
             .unwrap();
         let admin = connect(&url_for(&admin_url, "postgres", &name)).await;
+        // The schema is the admin backend's (ADR-5F8M): build it from its migrations, so a
+        // change there that breaks this contract fails here.
+        // verifies: REQ-ADMIN-7GC4.S5 (the collector's tests use the admin migrations)
+        for sql in admin_migrations() {
+            admin.batch_execute(&sql).await.expect("admin migration");
+        }
         admin
-            .batch_execute(&format!(
-                "CREATE TABLE sites (id text PRIMARY KEY, enabled boolean NOT NULL DEFAULT true);
-                 CREATE TABLE site_keys (key text PRIMARY KEY, site_id text NOT NULL REFERENCES sites(id));
-                 CREATE UNLOGGED TABLE session_salts (day date PRIMARY KEY, salt bytea NOT NULL);
-                 CREATE VIEW collector_site_keys AS
-                   SELECT k.key, k.site_id FROM site_keys k JOIN sites s ON s.id = k.site_id WHERE s.enabled;
-                 CREATE VIEW collector_salts AS SELECT day, salt FROM session_salts;
-                 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-                 GRANT USAGE ON SCHEMA public TO {role};
-                 GRANT SELECT ON collector_site_keys, collector_salts TO {role};"
-            ))
+            .batch_execute(&format!("GRANT kurzhaar_collector TO {role};"))
             .await
             .unwrap();
         let db = Db {
@@ -127,7 +147,7 @@ impl Db {
     async fn add_site(&self, id: &str, key: &str) {
         self.admin
             .execute(
-                "INSERT INTO sites (id) VALUES ($1) ON CONFLICT DO NOTHING",
+                "INSERT INTO sites (id, name) VALUES ($1, $1) ON CONFLICT DO NOTHING",
                 &[&id],
             )
             .await
@@ -191,7 +211,7 @@ struct Rig {
 }
 
 fn rig(grace_seconds: u64) -> Rig {
-    let now = Arc::new(AtomicU64::new(NOW));
+    let now = Arc::new(AtomicU64::new(*NOW));
     let clock: Clock = {
         let now = now.clone();
         Arc::new(move || now.load(Ordering::Relaxed))
@@ -510,7 +530,7 @@ fn connection_string_belongs_in_the_environment() {
 #[tokio::test]
 async fn replicas_share_salts_and_the_next_day_is_ready() {
     let Some(db) = Db::setup().await else { return };
-    let today = NOW / DAY;
+    let today = *NOW / DAY;
     db.set_salt(today, 1).await;
     db.set_salt(today + 1, 2).await;
     let a = rig(3600);
@@ -555,7 +575,7 @@ async fn missing_salt_falls_back_to_a_random_one() {
 #[tokio::test]
 async fn deleted_salt_leaves_memory() {
     let Some(db) = Db::setup().await else { return };
-    let today = NOW / DAY;
+    let today = *NOW / DAY;
     db.set_salt(today, 1).await;
     let r = rig(3600);
     postgres::start(settings(db.url(), 100), r.targets.clone())
