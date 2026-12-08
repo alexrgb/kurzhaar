@@ -158,32 +158,134 @@ Kept by the migration tool in each database (`schema/migrate/src/migrate.ts`).
 
 ## Postgres
 
-**No Postgres table is created by this repository yet.** The admin backend will own the schema and its migrations (ADR-M1DT, ADR-DW71).
+The admin backend owns the schema (ADR-M1DT, ADR-5F8M). Migrations live in `apps/admin/api/migrations/` and are applied by `kurzhaar-admin migrate`; **until that package lands, no Postgres table is created by this repository**. Postgres 17 or later. Every time is `timestamptz` in UTC.
 
-### The contract that is implemented
+```mermaid
+erDiagram
+    sites ||--o{ site_keys : "has"
+    users ||--o{ refresh_sessions : "has"
+    users ||--o{ api_keys : "created"
+```
 
-The collector reads two views and writes nothing.
+### Tables
+
+#### `sites`
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `id` | text, primary key | Generated once, never changes; the identify key is derived from it (ADR-S32J) |
+| `name` | text | Display name |
+| `timezone` | text | IANA time zone for reports |
+| `enabled` | boolean | Accepted by the collector when true |
+| `created_at` | timestamptz | Creation time |
+| `deleted_at` | timestamptz, null | Deletion time; a deleted site is hidden and never comes back |
+
+#### `site_keys`
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `key` | text, primary key | Public key from the tracker snippet |
+| `site_id` | text, references `sites` | Site |
+| `created_at` | timestamptz | Creation time |
+| `revoked_at` | timestamptz, null | Revocation time; permanent |
+
+#### `session_salts` (unlogged)
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `day` | date, primary key | UTC day |
+| `salt` | bytea, 32 bytes | Random salt; overwritten and deleted ten minutes after the day |
+
+#### `api_keys`
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `id` | uuid, primary key | Key id |
+| `prefix` | text, unique | First 12 characters of the key, shown in lists |
+| `hash` | text, unique | SHA-256 of the whole key, 64 lowercase hex characters |
+| `name` | text | Label |
+| `scopes` | text[] | From the fixed list (`read:stats`, `read:events`, `stream:read`) |
+| `site_ids` | text[] | Allowed sites; empty means all |
+| `created_by` | uuid, references `users` | Creator |
+| `created_at` | timestamptz | Creation time |
+| `expires_at` | timestamptz, null | Optional expiry |
+| `revoked_at` | timestamptz, null | Revocation time; permanent |
+
+`last_used_at` (ADR-0GM5) is not stored yet: Rust services do not write to Postgres (ADR-M1DT).
+
+#### `users`
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `id` | uuid, primary key | User id |
+| `email` | text, unique (case-insensitive) | Sign-in name |
+| `password_hash` | text | argon2id in PHC string form |
+| `role` | text | `viewer`, `admin` or `owner` |
+| `created_at` | timestamptz | Creation time |
+| `disabled_at` | timestamptz, null | Disabled users cannot sign in |
+
+#### `refresh_sessions`
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `id` | uuid, primary key | Session id |
+| `user_id` | uuid, references `users` | User |
+| `token_hash` | text, unique | SHA-256 of the refresh token |
+| `created_at` | timestamptz | Issue time |
+| `expires_at` | timestamptz | Seven days after issue |
+| `revoked_at` | timestamptz, null | Set on use, sign-out, reuse or a disabled user |
+
+#### `audit_log`
+
+Append-only for the service role.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `id` | bigint, identity | Entry id |
+| `at` | timestamptz | Time |
+| `actor` | text | User id, or `system` |
+| `action` | text | For example `site.disable`, `api_key.create`, `user.sign_in` |
+| `target` | text | Id of what changed; a key prefix for API keys |
+| `details` | jsonb | Extra fields, never a secret |
+
+#### `admin_schema_migrations`
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `name` | text, primary key | Migration file name |
+| `checksum` | text | SHA-256 of the file |
+| `applied_at` | timestamptz | When it was applied |
+
+### Views: the contract with the Rust services
 
 | View | Column | Type | Meaning |
 | --- | --- | --- | --- |
-| `collector_site_keys` | `key` | text | Public site key from the tracker snippet |
-| `collector_site_keys` | `site_id` | text | Site; one row per key of every enabled, not deleted site |
-| `collector_salts` | `day` | date | UTC day |
-| `collector_salts` | `salt` | bytea, 32 bytes | Salt of that day; current and next day only |
+| `collector_site_keys` | `key` | text | Public site key; one row per key that is not revoked, of every enabled, not deleted site |
+| `collector_site_keys` | `site_id` | text | Site |
+| `collector_salts` | `day` | date | UTC day; the current and the next day only |
+| `collector_salts` | `salt` | bytea, 32 bytes | Salt of that day |
+| `service_api_keys` | `prefix`, `hash`, `scopes`, `site_ids`, `expires_at`, `revoked_at` | as in `api_keys` | Every API key, revoked ones included |
 
-It also listens on the `kurzhaar_sites` notification channel.
+### Roles
 
-### Entities that are decided but not designed
+Created by the migrations as `NOLOGIN` group roles; login roles are made members of one of them.
 
-Only what the records already say is listed. Table names, types and relations are not decided.
+| Role | Can |
+| --- | --- |
+| `kurzhaar_admin_app` | Read and write the admin tables, insert into and read `audit_log`, `MAINTAIN` on `session_salts`; no DDL |
+| `kurzhaar_collector` | `SELECT` on `collector_site_keys` and `collector_salts` |
+| `kurzhaar_service_reader` | `SELECT` on `service_api_keys` |
+
+### Notification channels
+
+| Channel | Sent when |
+| --- | --- |
+| `kurzhaar_sites` | A site or a site key changes |
+| `kurzhaar_api_keys` | An API key changes |
+
+### Decided but not designed
 
 | Entity | Known attributes | Decided in |
 | --- | --- | --- |
-| Site | id, enabled, deleted (the identify key of a site is derived from the collector's master key, not stored) | ADR-DW71, ADR-S32J |
-| Site key | public key, site | ADR-DW71 |
-| Session salt | day, 32 random bytes; unlogged table; removed within ten minutes after its day | ADR-D3BB, ADR-DW71 |
-| API key | hash, short prefix, scopes, allowed sites, `created_at`, `last_used_at`, `expires_at` (optional), `revoked_at` | ADR-0GM5 |
-| Admin or dashboard user | sign-in with sessions issued as short-lived JWTs | ADR-0GM5 |
-| Audit log entry | action, actor, time | ADR-0GM5, ADR-83V0 |
-| Deletion job | requesting administrator, identity, completion per cluster, retries, outcome | ADR-83V0 |
-| Background job | webhooks, exports, deletion | ADR-GTN9 |
+| Erasure request | site, first characters of the hash, requesting owner, status, outcome per cluster | ADR-83V0, ADR-HKV7, ADR-5F8M |
+| Background job | webhooks, exports | ADR-GTN9 |
