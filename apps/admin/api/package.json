@@ -5,14 +5,23 @@
   "license": "MIT",
   "description": "Admin backend: owns the Postgres metadata schema, its migrations and the admin API (ADR-5F8M)",
   "type": "module",
-  "bin": { "kurzhaar-admin": "src/cli.ts" },
+  "bin": {
+    "kurzhaar-admin": "dist/src/cli.js"
+  },
   "scripts": {
-    "typecheck": "tsc -p .",
-    "test": "node --test --test-timeout=60000 test/*.test.ts",
-    "migrate": "node src/cli.ts migrate"
+    "typecheck": "tsc -p . --noEmit",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p . && node -e \"require('node:fs').cpSync('migrations', 'dist/migrations', { recursive: true })\"",
+    "test": "pnpm run build && node --test --test-timeout=60000 dist/test/*.test.js",
+    "start": "node dist/src/cli.js serve",
+    "migrate": "node dist/src/cli.js migrate"
   },
   "dependencies": {
-    "pg": "^8.16.0"
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "@nestjs/platform-express": "^12.6.3",
+    "pg": "^8.16.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -40,3 +40,36 @@ export function maskUrl(url: string): string {
     return '***';
   }
 }
+
+export interface Listen {
+  host: string;
+  port: number;
+}
+
+/** `host:port`; the host may be an IPv6 address in brackets. */
+export function parseListen(name: string, value: string): Listen {
+  const m = /^(\[[^\]]+\]|[^:]+):(\d{1,5})$/.exec(value);
+  const port = m ? Number(m[2]) : NaN;
+  if (!m || port > 65535) throw new ConfigError(`${name} must be host:port, got ${JSON.stringify(value)}`);
+  return { host: m[1]!.replace(/^\[|\]$/g, ''), port };
+}
+
+export interface AdminConfig {
+  /** Connection of the running service: a login in `kurzhaar_admin_app`. */
+  databaseUrl: Secret;
+  /** Health and, later, the admin API. */
+  listen: Listen;
+  /** Prometheus metrics; not meant to be published. */
+  metricsListen: Listen;
+  /** How often the salt jobs run, in milliseconds. */
+  saltIntervalMs: number;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AdminConfig {
+  return {
+    databaseUrl: required(env, 'KURZHAAR_ADMIN_DATABASE_URL'),
+    listen: parseListen('KURZHAAR_ADMIN_LISTEN', env.KURZHAAR_ADMIN_LISTEN ?? '0.0.0.0:8090'),
+    metricsListen: parseListen('KURZHAAR_ADMIN_METRICS_LISTEN', env.KURZHAAR_ADMIN_METRICS_LISTEN ?? '0.0.0.0:9091'),
+    saltIntervalMs: 60_000,
+  };
+}
