@@ -315,6 +315,10 @@ GRANT SELECT ON system.mutations TO eraser;
 - **Queues are not read.** Messages still in the queue or in dead letters can bring the events back when they are inserted. Run the request again once the queues have drained.
 - **Not covered:** custom event properties and traits that hold the person's data under other names, and backups of ClickHouse.
 
+## Releases and images
+
+**Nothing is released yet**: there are no published images, and compose builds the consumer and schema images from source. ADR-131K (proposed) describes the planned release: a `platform@X.Y.Z` tag publishes `ghcr.io/alexrgb/kurzhaar-collector`, `-consumer`, `-erase` and `-schema` for amd64 and arm64, with build attestations and release notes from `CHANGELOG.md`, and CI builds every image on every pull request. Until it is implemented, only the schema image is built in CI; the Rust images for the collector and `kurzhaar-erase` are not.
+
 ## Ports
 
 All ports bind to `127.0.0.1` by default. Set `BIND_ADDRESS=0.0.0.0` only behind a firewall.
