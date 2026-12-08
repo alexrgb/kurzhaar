@@ -12,16 +12,18 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import pg from 'pg';
+import { AuthController, AuthGuard, CLOCK, CsrfGuard, Limiters, MeController, POOL, Public, SESSION_KEY, UsersController } from './auth.ts';
 import type { AdminConfig } from './config.ts';
 import { Metrics } from './metrics.ts';
 import { SaltJobs } from './salts.ts';
 
 export const CONFIG = Symbol('AdminConfig');
-export const POOL = Symbol('pg.Pool');
-export const CLOCK = Symbol('Clock');
+export { CLOCK, POOL };
 
 @Controller()
+@Public()
 export class HealthController {
   constructor(@Inject(POOL) private readonly pool: pg.Pool) {}
 
@@ -82,9 +84,14 @@ export class AppModule {
     const logger = new Logger('salts');
     return {
       module: AppModule,
-      controllers: [HealthController],
+      controllers: [HealthController, AuthController, MeController, UsersController],
       providers: [
+        // Order matters: the CSRF check runs before the session check.
+        { provide: APP_GUARD, useClass: CsrfGuard },
+        { provide: APP_GUARD, useClass: AuthGuard },
         { provide: CONFIG, useValue: config },
+        { provide: SESSION_KEY, useValue: config.sessionKey },
+        Limiters,
         { provide: CLOCK, useValue: clock },
         { provide: Metrics, useValue: metrics },
         {

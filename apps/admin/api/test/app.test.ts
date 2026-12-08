@@ -6,20 +6,37 @@ import { ConfigError, loadConfig, maskUrl } from '../src/config.ts';
 import { migrate } from '../src/migrate.ts';
 import { connect, createDb, skip } from './db.ts';
 
+const KEY = 'b2'.repeat(32);
+
 // verifies: REQ-ADMIN-KB5M.S2 (the configuration prints with its secrets masked)
 test('the configuration hides the database URL', () => {
-  const c = loadConfig({ KURZHAAR_ADMIN_DATABASE_URL: 'postgres://u:hunter2@h/db' });
-  for (const s of [String(c.databaseUrl), JSON.stringify(c), inspect(c)]) assert.ok(!s.includes('hunter2'), s);
+  const c = loadConfig({ KURZHAAR_ADMIN_DATABASE_URL: 'postgres://u:hunter2@h/db', KURZHAAR_ADMIN_SESSION_KEY: KEY });
+  for (const s of [String(c.databaseUrl), JSON.stringify(c), inspect(c)]) {
+    assert.ok(!s.includes('hunter2'), s);
+    assert.ok(!s.toLowerCase().includes(KEY), s);
+  }
   assert.equal(maskUrl('postgres://u:hunter2@h/db'), 'postgres://u:***@h/db');
 });
 
 test('a missing or malformed variable is named, not printed', () => {
   assert.throws(() => loadConfig({}), (e) => e instanceof ConfigError && /KURZHAAR_ADMIN_DATABASE_URL is not set/.test(e.message));
   assert.throws(
-    () => loadConfig({ KURZHAAR_ADMIN_DATABASE_URL: 'x', KURZHAAR_ADMIN_LISTEN: 'nonsense' }),
+    () => loadConfig({ KURZHAAR_ADMIN_DATABASE_URL: 'x', KURZHAAR_ADMIN_SESSION_KEY: KEY, KURZHAAR_ADMIN_LISTEN: 'nonsense' }),
     /KURZHAAR_ADMIN_LISTEN must be host:port/,
   );
-  assert.deepEqual(loadConfig({ KURZHAAR_ADMIN_DATABASE_URL: 'x', KURZHAAR_ADMIN_LISTEN: '[::1]:81' }).listen, { host: '::1', port: 81 });
+  assert.deepEqual(
+    loadConfig({ KURZHAAR_ADMIN_DATABASE_URL: 'x', KURZHAAR_ADMIN_SESSION_KEY: KEY, KURZHAAR_ADMIN_LISTEN: '[::1]:81' }).listen,
+    { host: '::1', port: 81 },
+  );
+});
+
+// verifies: REQ-ADMIN-KB5M.S1 (a missing or invalid session key stops the start and is named, not printed)
+test('the session key is required and checked', () => {
+  assert.throws(() => loadConfig({ KURZHAAR_ADMIN_DATABASE_URL: 'x' }), /KURZHAAR_ADMIN_SESSION_KEY is not set/);
+  assert.throws(
+    () => loadConfig({ KURZHAAR_ADMIN_DATABASE_URL: 'x', KURZHAAR_ADMIN_SESSION_KEY: 'not-a-key-zz' }),
+    (e) => e instanceof ConfigError && /KURZHAAR_ADMIN_SESSION_KEY must be 64 hex/.test(e.message) && !e.message.includes('not-a-key-zz'),
+  );
 });
 
 test('the service answers health checks, serves metrics and creates the salts at start', { skip }, async () => {
@@ -28,7 +45,7 @@ test('the service answers health checks, serves metrics and creates the salts at
   await migrate(m);
   await m.end();
   const config = {
-    ...loadConfig({ KURZHAAR_ADMIN_DATABASE_URL: await db.loginUrl('kurzhaar_admin_app') }),
+    ...loadConfig({ KURZHAAR_ADMIN_DATABASE_URL: await db.loginUrl('kurzhaar_admin_app'), KURZHAAR_ADMIN_SESSION_KEY: KEY }),
     listen: { host: '127.0.0.1', port: 0 },
     metricsListen: { host: '127.0.0.1', port: 0 },
   };

@@ -1,5 +1,7 @@
 // spec: REQ-ADMIN-KB5M
 // Secrets come from the environment only and never appear in a string form of the configuration.
+import { SessionKey } from './tokens.ts';
+
 
 /** A value that prints as a mask. Read it with `expose()`. */
 export class Secret {
@@ -61,6 +63,8 @@ export interface AdminConfig {
   listen: Listen;
   /** Prometheus metrics; not meant to be published. */
   metricsListen: Listen;
+  /** Signs session tokens (Ed25519 seed). */
+  sessionKey: SessionKey;
   /** How often the salt jobs run, in milliseconds. */
   saltIntervalMs: number;
 }
@@ -70,6 +74,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AdminConfig {
     databaseUrl: required(env, 'KURZHAAR_ADMIN_DATABASE_URL'),
     listen: parseListen('KURZHAAR_ADMIN_LISTEN', env.KURZHAAR_ADMIN_LISTEN ?? '0.0.0.0:8090'),
     metricsListen: parseListen('KURZHAAR_ADMIN_METRICS_LISTEN', env.KURZHAAR_ADMIN_METRICS_LISTEN ?? '0.0.0.0:9091'),
+    sessionKey: SessionKey.fromHex('KURZHAAR_ADMIN_SESSION_KEY', required(env, 'KURZHAAR_ADMIN_SESSION_KEY').expose()),
     saltIntervalMs: 60_000,
   };
 }
