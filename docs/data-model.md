@@ -158,7 +158,7 @@ Kept by the migration tool in each database (`schema/migrate/src/migrate.ts`).
 
 ## Postgres
 
-The admin backend owns the schema (ADR-M1DT, ADR-5F8M). Migrations live in `apps/admin/api/migrations/` and are applied by `kurzhaar-admin migrate`; **until that package lands, no Postgres table is created by this repository**. Postgres 17 or later. Every time is `timestamptz` in UTC.
+The admin backend owns the schema (ADR-M1DT, ADR-5F8M). Migrations live in `apps/admin/api/migrations/` and are applied by `kurzhaar-admin migrate`. Postgres 17 or later. Every time is `timestamptz` in UTC.
 
 ```mermaid
 erDiagram
