@@ -1,7 +1,7 @@
 ---
 id: ADR-5F8M
 type: adr
-status: proposed
+status: accepted
 links:
   refines:
     - ADR-4GM5
