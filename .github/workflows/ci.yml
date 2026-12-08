@@ -176,8 +176,38 @@ jobs:
             echo "== $profiles"
             COMPOSE_PROFILES="$profiles" docker compose config --quiet
           done
-      - name: Build the schema image
-        run: docker build -f deploy/docker/schema.Dockerfile -t kurzhaar-schema:ci .
+
+  images:
+    # Every image of deploy/images.json, built for amd64 and started once (REQ-RELEASE-XDHQ,
+    # ADR-131K). Pushes nothing; arm64 is built on release only.
+    name: Images (build and smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: docker/setup-buildx-action@v4
+      # Lets the buildx command line use the GitHub Actions layer cache.
+      - uses: crazy-max/ghaction-github-runtime@v4
+      - name: Build and smoke-test every image
+        run: |
+          node tools/release/src/cli.ts images | jq -c '.[]' | while read -r image; do
+            name=$(jq -r .name <<< "$image")
+            echo "::group::$name"
+            build_args=()
+            while IFS= read -r a; do build_args+=(--build-arg "$a"); done \
+              < <(jq -r '.build_args | to_entries[] | "\(.key)=\(.value)"' <<< "$image")
+            docker buildx build --load --platform linux/amd64 \
+              -f "$(jq -r .dockerfile <<< "$image")" "${build_args[@]}" \
+              --cache-from "type=gha,scope=ci-$name" --cache-to "type=gha,mode=max,scope=ci-$name" \
+              -t "ci/$name" . || { echo "::error::$name does not build"; exit 1; }
+            mapfile -t smoke < <(jq -r '.smoke[]' <<< "$image")
+            out=$(docker run --rm "ci/$name" "${smoke[@]}") \
+              || { echo "::error::$name failed its smoke command"; exit 1; }
+            head -n 20 <<< "$out"
+            echo "::endgroup::"
+          done
 
   golden:
     name: Golden dataset (ClickHouse)

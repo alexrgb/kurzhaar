@@ -3,6 +3,7 @@ packages:
   - "packages/*"
   - "schema/migrate"
   - "sdks/*"
+  - "tools/*"
 allowBuilds:
   esbuild: true
   turbo: true
