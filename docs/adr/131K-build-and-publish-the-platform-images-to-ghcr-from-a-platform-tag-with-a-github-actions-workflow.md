@@ -1,7 +1,7 @@
 ---
 id: ADR-131K
 type: adr
-status: proposed
+status: accepted
 links:
   refines:
     - ADR-WJV8
