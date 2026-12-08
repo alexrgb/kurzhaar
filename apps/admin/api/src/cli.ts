@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 import pg from 'pg';
-import { ConfigError, required } from './config.ts';
+import { start } from './app.ts';
+import { ConfigError, loadConfig, required } from './config.ts';
 import { migrate, MigrationError } from './migrate.ts';
 
 const usage = `usage:
-  kurzhaar-admin migrate    apply the Postgres migrations (KURZHAAR_ADMIN_MIGRATE_DATABASE_URL)`;
+  kurzhaar-admin migrate    apply the Postgres migrations (KURZHAAR_ADMIN_MIGRATE_DATABASE_URL)
+  kurzhaar-admin serve      run the service (KURZHAAR_ADMIN_DATABASE_URL, KURZHAAR_ADMIN_LISTEN,
+                            KURZHAAR_ADMIN_METRICS_LISTEN)`;
 
 const [cmd] = process.argv.slice(2);
 
@@ -19,6 +22,8 @@ try {
     } finally {
       await client.end();
     }
+  } else if (cmd === 'serve') {
+    await start(loadConfig());
   } else {
     console.error(usage);
     process.exit(2);
