@@ -8,6 +8,12 @@ use std::sync::Arc;
 
 #[tokio::main]
 async fn main() {
+    // spec: REQ-RELEASE-TY1R
+    // The release workflow and CI start each image with `--version` as a smoke test.
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("collector {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),

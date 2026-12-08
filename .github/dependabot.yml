@@ -1,0 +1,7 @@
+# Keeps the GitHub Actions current, including the commit hashes the release workflow pins (ADR-131K).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

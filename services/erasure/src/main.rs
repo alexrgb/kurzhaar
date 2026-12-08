@@ -21,6 +21,10 @@ async fn main() {
             "--actor" => actor = args.next(),
             "--hash" => hash = args.next(),
             "--dry-run" => dry_run = true,
+            "--version" => {
+                println!("kurzhaar-erase {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
             "--help" | "-h" => {
                 println!("{USAGE}");
                 return;

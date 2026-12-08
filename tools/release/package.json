@@ -1,0 +1,16 @@
+{
+  "name": "@kurzhaar/release",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Checks a platform release tag against Cargo.toml and CHANGELOG.md and writes the release notes (ADR-131K)",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3"
+  }
+}

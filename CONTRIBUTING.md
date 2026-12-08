@@ -14,3 +14,7 @@ A pull request that implements behavior closes the requirements it touches in th
 - **`verifies:` per scenario.** Each test names the scenarios it proves, one comment line each: `// verifies: REQ-COLLECT-GZF5.S2 (what the test shows)`. The form without a scenario number marks every scenario of the requirement as verified, so it is not used.
 - **Check the report.** `oxispec trace REQ-<DOMAIN>-<ID>` shows implemented-by and verified-by for each scenario; `oxispec test-plan` lists scenarios that no test verifies.
 - **Say what is left.** The pull request description lists the scenarios that stay unverified and why (for example, they belong to a service that does not exist yet). Do not add a `verifies:` line for a scenario that no test actually checks.
+
+## Changelog and releases
+
+A pull request that changes behaviour adds a line under **Unreleased** in `CHANGELOG.md`, and anything an operator must do (a migration, a new or renamed setting, a removed endpoint, a changed default) goes under "Operator action". `CHANGELOG.md` explains how a release is cut. A new service image is added to `deploy/images.json` in the pull request that makes the service real; CI then builds it on every change and the release publishes it.

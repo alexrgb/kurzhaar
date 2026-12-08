@@ -226,7 +226,7 @@ TLS against a real broker and a RabbitMQ cluster are not covered by the tests.
 
 ## Schema and consumers
 
-The first `up` builds two images from this repository (`docker/rust.Dockerfile` for the consumer, `docker/schema.Dockerfile` for the schema tool); the Rust build takes a few minutes the first time and is cached after that. Set `KURZHAAR_VERSION` to tag the images.
+The first `up` builds two images from this repository (`docker/rust.Dockerfile` for the consumer, `docker/schema.Dockerfile` for the schema tool); the Rust build takes a few minutes the first time and is cached after that. Set `KURZHAAR_VERSION` to a release to use the published images instead (see Releases and images).
 
 - **`schema-minimal`** (profile `minimal`) and **`schema-full`** (profile `full`) apply the migrations of `schema/` to the three databases and exit. They are idempotent, so they run on every `up`. A migration whose SQL changed after it was applied stops the container with an error (ADR S22Y).
 - **Several instances of one sink** are safe on every queue: Redis shards and Kafka partitions have one reader each, and a RabbitMQ sink has one active consumer (ADR-EEQX).
@@ -286,7 +286,7 @@ An earlier build kept the id as sent in queue messages, dead letters and `uid_ha
 
 ## Deleting one person's events
 
-`kurzhaar-erase` removes a person's events from the raw, API and dashboard databases (ADR-HKV7). Build it like the other Rust services: `--build-arg PACKAGE=kurzhaar-erasure --build-arg BIN=kurzhaar-erase`. It is a command for an operator, not a service, and it is separate from the admin backend on purpose: the account it uses can delete events.
+`kurzhaar-erase` removes a person's events from the raw, API and dashboard databases (ADR-HKV7). It is published as `ghcr.io/alexrgb/kurzhaar-erase`; to build it yourself, use `--build-arg PACKAGE=kurzhaar-erasure --build-arg BIN=kurzhaar-erase`. In a container, pass the id on standard input with `docker run -i` and mount a volume for the audit file. It is a command for an operator, not a service, and it is separate from the admin backend on purpose: the account it uses can delete events.
 
 ```bash
 export KURZHAAR_ERASE_AUDIT_FILE=/secure/place/erasures.jsonl
@@ -317,7 +317,23 @@ GRANT SELECT ON system.mutations TO eraser;
 
 ## Releases and images
 
-**Nothing is released yet**: there are no published images, and compose builds the consumer and schema images from source. ADR-131K describes the planned release: a `platform@X.Y.Z` tag publishes `ghcr.io/alexrgb/kurzhaar-collector`, `-consumer`, `-erase` and `-schema` for amd64 and arm64, with build attestations and release notes from `CHANGELOG.md`, and CI builds every image on every pull request. Until it is implemented, only the schema image is built in CI; the Rust images for the collector and `kurzhaar-erase` are not.
+Each platform release (`platform@X.Y.Z`, ADR-WJV8 and ADR-131K) publishes these images to GHCR, for `linux/amd64` and `linux/arm64`:
+
+| Image | What it is |
+| --- | --- |
+| `ghcr.io/alexrgb/kurzhaar-collector` | the collector |
+| `ghcr.io/alexrgb/kurzhaar-consumer` | the consumer, one binary for every sink |
+| `ghcr.io/alexrgb/kurzhaar-erase` | the deletion command (see Deleting one person's events) |
+| `ghcr.io/alexrgb/kurzhaar-schema` | the schema migration tool |
+
+- **Tags:** every release has its full version (`0.1.0`); a stable release also moves `0.1` and `latest`, a release candidate (`0.2.0-rc.1`) moves nothing else. Pin the full version or the digest; the release notes list each digest.
+- **Notes:** the GitHub Release of each tag holds the changelog section, with "Operator action", the compatibility table and the upgrade order (schema, consumer, then the collector), followed by the images and their digests.
+- **Where it came from:** `gh attestation verify oci://ghcr.io/alexrgb/kurzhaar-collector:0.1.0 --repo alexrgb/kurzhaar` checks that an image was built by this repository's release workflow. Each image also carries an SBOM and BuildKit provenance.
+- **In compose:** `KURZHAAR_VERSION` (default `dev`) names the consumer and schema images. With `dev`, which is never published, compose builds them from source; with a release version, run `docker compose pull` once, then `up`. The collector is not in compose yet.
+- Every binary answers `--version`.
+- **Nothing is released yet.** The first release candidate will show whether everything works. After the first push of each image, a maintainer makes its GHCR package public and links it to the repository, once.
+
+How to cut a release is described in `CHANGELOG.md`. Every pull request builds every image for amd64 and runs it once (the CI job "Images"); the image list is `deploy/images.json`.
 
 ## Ports
 
