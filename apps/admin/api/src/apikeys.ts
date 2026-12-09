@@ -4,7 +4,9 @@
 // vectors in contracts/api-keys, which crates/auth runs too.
 import { createHash, randomBytes } from 'node:crypto';
 import { Body, Controller, Delete, Get, HttpCode, HttpException, Inject, Param, Post, Req } from '@nestjs/common';
+import { ApiBody, ApiCookieAuth, ApiCreatedResponse, ApiHeader, ApiNoContentResponse, ApiOkResponse, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
+import { API_KEY, API_KEY_REQUEST, ERROR, NEW_API_KEY } from './schemas.ts';
 import type pg from 'pg';
 import { AtLeast, CLOCK, POOL, type User } from './auth.ts';
 import { audit, inTransaction } from './db.ts';
@@ -58,6 +60,9 @@ const COLUMNS =
 const badRequest = (message: string) => new HttpException({ statusCode: 400, message }, 400);
 
 @Controller('admin/v1/api-keys')
+@ApiTags('api-keys')
+@ApiCookieAuth('session')
+@ApiResponse({ status: 401, schema: ERROR, description: 'Not signed in' })
 export class ApiKeysController {
   constructor(
     @Inject(POOL) private readonly pool: pg.Pool,
@@ -67,6 +72,7 @@ export class ApiKeysController {
   // spec: REQ-AUTH-SBHM
   /** Lists show the prefix only; the key itself is never read back. */
   @Get()
+  @ApiOkResponse({ schema: { type: 'array', items: API_KEY } })
   async list(): Promise<ApiKey[]> {
     const { rows } = await this.pool.query<ApiKey>(`SELECT ${COLUMNS} FROM api_keys ORDER BY created_at, id`);
     return rows;
@@ -75,6 +81,10 @@ export class ApiKeysController {
   // spec: REQ-ADMIN-NP2N, REQ-AUTH-SBHM
   @Post()
   @AtLeast('admin')
+  @ApiHeader({ name: 'X-Kurzhaar-CSRF', required: true, schema: { type: 'string', enum: ['1'] } })
+  @ApiBody({ schema: API_KEY_REQUEST })
+  @ApiCreatedResponse({ schema: NEW_API_KEY })
+  @ApiResponse({ status: 400, schema: ERROR })
   async create(@Body() body: unknown, @Req() req: AuthedRequest): Promise<ApiKey & { key: string }> {
     const b = (body ?? {}) as Record<string, unknown>;
     if (typeof b.name !== 'string' || b.name.trim().length === 0 || b.name.length > 200) throw badRequest('name must be 1 to 200 characters');
@@ -131,6 +141,9 @@ export class ApiKeysController {
   @Delete(':id')
   @AtLeast('admin')
   @HttpCode(204)
+  @ApiHeader({ name: 'X-Kurzhaar-CSRF', required: true, schema: { type: 'string', enum: ['1'] } })
+  @ApiNoContentResponse({ description: 'Revoked for good' })
+  @ApiResponse({ status: 404, schema: ERROR })
   async revoke(@Param('id') id: string, @Req() req: AuthedRequest): Promise<void> {
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpException({ statusCode: 404, message: 'no such active key' }, 404);
     await inTransaction(this.pool, async (c) => {

@@ -68,6 +68,16 @@ printf '%s' "$PASSWORD" | KURZHAAR_ADMIN_DATABASE_URL=... node dist/src/cli.js c
 
 Keys are `kz_live_` and 32 base62 characters; Postgres keeps the first 12 characters and the SHA-256 of the key. The format is fixed by [`contracts/api-keys`](../../../contracts/api-keys), which `crates/auth` runs too. The Rust services read `service_api_keys` and hear changes on `kurzhaar_api_keys`.
 
+## OpenAPI contract
+
+[`contracts/openapi/admin-api.json`](../../../contracts/openapi/admin-api.json) is generated from the controllers. After changing an endpoint, regenerate it and commit it with the change:
+
+```sh
+pnpm --filter @kurzhaar/admin-api openapi
+```
+
+`test/openapi.test.ts` fails and names the calls that differ when the committed document is stale.
+
 The collector sees a change within seconds through `collector_site_keys` and the `kurzhaar_sites` notification, and within a minute at the latest.
 
 Every request that changes state must carry the header `X-Kurzhaar-CSRF: 1`. Cookies are `HttpOnly`, `Secure` and `SameSite=Strict`, so serve the admin over HTTPS (browsers also accept them on `http://localhost`). Passwords are hashed with argon2id (Node's built-in `crypto.argon2`, so Node 24.7 or later). Failed sign-ins are limited per client address (20 in 15 minutes) and per account (5 in 15 minutes), in the memory of each replica. Sign-ins, user changes and reused refresh tokens are written to `audit_log`.
