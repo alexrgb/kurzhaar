@@ -8,6 +8,5 @@ members = [
 [workspace.package]
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/alexrgb/kurzhaar"
 version = "0.1.0-rc.1"
 publish = false
