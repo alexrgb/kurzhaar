@@ -331,7 +331,7 @@ Each platform release (`platform@X.Y.Z`, ADR-WJV8 and ADR-131K) publishes these 
 - **Where it came from:** `gh attestation verify oci://ghcr.io/alexrgb/kurzhaar-collector:0.1.0 --repo alexrgb/kurzhaar` checks that an image was built by this repository's release workflow. Each image also carries an SBOM and BuildKit provenance.
 - **In compose:** `KURZHAAR_VERSION` (default `dev`) names the consumer and schema images. With `dev`, which is never published, compose builds them from source; with a release version, run `docker compose pull` once, then `up`. The collector is not in compose yet.
 - Every binary answers `--version`.
-- **Nothing is released yet.** The first release candidate will show whether everything works. After the first push of each image, a maintainer makes its GHCR package public and links it to the repository, once.
+- **The first release candidate is `platform@0.1.0-rc.1`.** After the first push of each image, a maintainer makes its GHCR package public and links it to the repository, once.
 
 How to cut a release is described in `CHANGELOG.md`. Every pull request builds every image for amd64 and runs it once (the CI job "Images"); the image list is `deploy/images.json`.
 
