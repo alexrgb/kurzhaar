@@ -250,7 +250,7 @@ TLS against a real broker and a RabbitMQ cluster are not covered by the tests.
 
 ## Schema and consumers
 
-The first `up` builds two images from this repository (`docker/rust.Dockerfile` for the consumer, `docker/schema.Dockerfile` for the schema tool); the Rust build takes a few minutes the first time and is cached after that. Set `KURZHAAR_VERSION` to a release to use the published images instead (see Releases and images).
+The first `up` builds the Kurzhaar images from this repository (`docker/rust.Dockerfile` for the collector and the consumer, `docker/admin.Dockerfile` for the admin backend, `docker/schema.Dockerfile` for the schema tool); the Rust build takes a few minutes the first time and is cached after that. Set `KURZHAAR_VERSION` to a release to use the published images instead (see Releases and images).
 
 - **`schema-minimal`** (profile `minimal`) and **`schema-full`** (profile `full`) apply the migrations of `schema/` to the three databases and exit. They are idempotent, so they run on every `up`. A migration whose SQL changed after it was applied stops the container with an error (ADR S22Y).
 - **Several instances of one sink** are safe on every queue: Redis shards and Kafka partitions have one reader each, and a RabbitMQ sink has one active consumer (ADR-EEQX).
@@ -349,13 +349,14 @@ Each platform release (`platform@X.Y.Z`, ADR-WJV8 and ADR-131K) publishes these 
 | `ghcr.io/alexrgb/kurzhaar-consumer` | the consumer, one binary for every sink |
 | `ghcr.io/alexrgb/kurzhaar-erase` | the deletion command (see Deleting one person's events) |
 | `ghcr.io/alexrgb/kurzhaar-schema` | the schema migration tool |
+| `ghcr.io/alexrgb/kurzhaar-admin` | the admin backend: `migrate`, `serve` (default) and `create-owner`; published from `0.1.0-rc.2` on |
 
 - **Tags:** every release has its full version (`0.1.0`); a stable release also moves `0.1` and `latest`, a release candidate (`0.2.0-rc.1`) moves nothing else. Pin the full version or the digest; the release notes list each digest.
-- **Notes:** the GitHub Release of each tag holds the changelog section, with "Operator action", the compatibility table and the upgrade order (schema, consumer, then the collector), followed by the images and their digests.
+- **Notes:** the GitHub Release of each tag holds the changelog section, with "Operator action", the compatibility table and the upgrade order (schema, consumer, admin backend, then the collector), followed by the images and their digests.
 - **Where it came from:** `gh attestation verify oci://ghcr.io/alexrgb/kurzhaar-collector:0.1.0 --repo alexrgb/kurzhaar` checks that an image was built by this repository's release workflow. Each image also carries an SBOM and BuildKit provenance.
-- **In compose:** `KURZHAAR_VERSION` (default `dev`) names the consumer and schema images. With `dev`, which is never published, compose builds them from source; with a release version, run `docker compose pull` once, then `up`. The collector is not in compose yet.
-- Every binary answers `--version`.
-- **The first release candidate is `platform@0.1.0-rc.1`.** After the first push of each image, a maintainer makes its GHCR package public and links it to the repository, once.
+- **In compose:** `KURZHAAR_VERSION` (default `dev`) names the collector, consumer, schema and admin images. With `dev`, which is never published, compose builds them from source; with a release version, run `docker compose pull` once, then `up`. Use `0.1.0-rc.2` or newer: `0.1.0-rc.1` has no admin image.
+- Every Rust binary answers `--version`.
+- **The first release candidate is `platform@0.1.0-rc.1`.** After the first push of each image, a maintainer makes its GHCR package public and links it to the repository, once; for `kurzhaar-admin` that is after the first release that contains it.
 
 How to cut a release is described in `CHANGELOG.md`. Every pull request builds every image for amd64 and runs it once (the CI job "Images"); the image list is `deploy/images.json`.
 
@@ -384,7 +385,7 @@ Named volumes, kept across restarts: `postgres-data`, `clickhouse-data` (minimal
 
 Copy `compose/.env.example` to `compose/.env` (git-ignored). Every variable has a development default in the compose file, so the stack starts without a `.env`, but those defaults are public: **set your own passwords** before exposing any port. The example file documents each variable: image versions, credentials for Postgres, ClickHouse, Redis and RabbitMQ, ports, `REDIS_MAXMEMORY`, `KAFKA_HEAP_OPTS`, `KAFKA_TOPIC_PARTITIONS` and `KAFKA_TOPIC_RETENTION_HOURS`.
 
-The minimal profile creates the three empty databases and each `full` server creates its own (`kurzhaar_raw`, `kurzhaar_api`, `kurzhaar_dashboard`); the schema is applied by the migration container (see Schema and consumers). Schema lives in a dedicated package (ADR M898). Also read by the consumers: `QUEUE_RETENTION_HOURS` and `KURZHAAR_VERSION`.
+The minimal profile creates the three empty databases and each `full` server creates its own (`kurzhaar_raw`, `kurzhaar_api`, `kurzhaar_dashboard`); the schema is applied by the migration container (see Schema and consumers). Schema lives in a dedicated package (ADR M898). Also read by compose: `QUEUE_RETENTION_HOURS` (the consumers) and `KURZHAAR_VERSION` (the Kurzhaar images).
 
 ## Health checks
 

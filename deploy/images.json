@@ -30,5 +30,13 @@
     "build_args": {},
     "smoke": ["render", "raw"],
     "prints_version": false
+  },
+  {
+    "name": "kurzhaar-admin",
+    "title": "Kurzhaar admin backend",
+    "dockerfile": "deploy/docker/admin.Dockerfile",
+    "build_args": {},
+    "smoke": ["openapi"],
+    "prints_version": false
   }
 ]

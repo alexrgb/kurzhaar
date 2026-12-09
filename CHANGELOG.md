@@ -13,7 +13,7 @@ A release candidate (`platform@0.2.0-rc.1`, with `0.2.0-rc.1` in `Cargo.toml`) u
 
 ## 0.1.0 (release candidate)
 
-The first platform release: the collector, the consumer, the schema migration tool and the deletion command, run with the compose stack in `deploy/`.
+The first platform release: the collector, the consumer, the schema migration tool, the deletion command and the admin backend, run with the compose stack in `deploy/`.
 
 ### Added
 
@@ -22,15 +22,16 @@ The first platform release: the collector, the consumer, the schema migration to
 - Consumer: one binary for every sink; reads the queue, inserts envelopes into ClickHouse under their batch token, assigns visit ids and rebuilds the visit state at start, with back pressure, dead letters and an ops listener.
 - Schema: the ClickHouse tables, rollups and visit queries as SQL templates, applied by an idempotent migration tool that records each template with a checksum.
 - `kurzhaar-erase`: deletes one person's events by identify id from all three databases and writes an audit record.
-- Compose: profiles for ClickHouse, Postgres and each queue, running the schema migration, the topology and the consumers.
-- Release workflow: a `platform@X.Y.Z` tag publishes the collector, consumer, `kurzhaar-erase` and schema images to GHCR for amd64 and arm64, with build attestations (ADR-131K).
+- Admin backend: owns the Postgres schema and its migrations, creates the daily salts, and serves the admin API under `/admin/v1` (sign-in, users and roles, sites and site keys, API keys, audit log), described by `contracts/openapi/admin-api.json`.
+- Compose: profiles for ClickHouse, Postgres and each queue, running the schema migration, the topology, the Postgres migrations, the admin backend, the collector and the consumers.
+- Release workflow: a `platform@X.Y.Z` tag publishes the collector, consumer, `kurzhaar-erase`, schema and admin images to GHCR for amd64 and arm64, with build attestations (ADR-131K).
 - `--version` on the collector, the consumer and `kurzhaar-erase`.
 
-Not in this release: the public API, MCP, stream, admin and dashboard services.
+Not in this release: the public API, MCP, stream and dashboard services, and the admin web app.
 
 ### Operator action
 
-None: this is the first release, there is nothing to upgrade from. A new installation follows `deploy/README.md`; run the schema image's `migrate` before starting the consumer.
+None: this is the first release, there is nothing to upgrade from. A new installation follows `deploy/README.md`; run the schema image's `migrate` before starting the consumer, and the admin image's `migrate` before starting the admin backend and a collector that reads Postgres. Set `KURZHAAR_ADMIN_SESSION_KEY` and the Postgres passwords before exposing anything.
 
 ### Compatibility
 
@@ -39,7 +40,8 @@ None: this is the first release, there is nothing to upgrade from. A new install
 | Wire format accepted by the collector | v1, revisions 1.0 to 1.4 |
 | Queue envelope written by the collector | 1 |
 | Queue envelope read by the consumer | 1 |
-| Schema | the SQL templates of this release, applied by `migrate` (no numbered migrations yet) |
-| HTTP API | `/v1` (collector only) |
+| ClickHouse schema | the SQL templates of this release, applied by the schema image's `migrate` (no numbered migrations yet) |
+| Postgres schema | the migrations of this release, applied by the admin image's `migrate` |
+| HTTP API | `/v1` (collector), `/admin/v1` (admin backend) |
 
-Upgrade order: schema, consumer, collector.
+Upgrade order: schema, consumer, admin backend (`migrate`, then `serve`), collector.
