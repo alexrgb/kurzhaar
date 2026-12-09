@@ -2,7 +2,7 @@
 
 Backend of the admin panel (ADR-5F8M). It owns the Postgres metadata schema: sites, site keys, session salts, API keys, users and the audit log, and the views the Rust services read. See [`docs/data-model.md`](../../../docs/data-model.md#postgres).
 
-So far the package holds the schema, its migration command, and a service with health checks, the salt jobs, sign-in, users, and sites with their keys. API keys follow.
+So far the package holds the schema, its migration command, and a service with health checks, the salt jobs, sign-in, users, sites with their keys, and API keys.
 
 The package is compiled with `tsc` (NestJS needs decorators): `pnpm build` writes `dist/`, and `kurzhaar-admin` is `node dist/src/cli.js`.
 
@@ -57,6 +57,16 @@ printf '%s' "$PASSWORD" | KURZHAAR_ADMIN_DATABASE_URL=... node dist/src/cli.js c
 | `DELETE /admin/v1/sites/:id` | admin | Hides the site and its keys for good; its events stay |
 | `POST /admin/v1/sites/:id/keys` | admin | Another public key, so a key can be replaced without a gap |
 | `DELETE /admin/v1/sites/:id/keys/:key` | admin | Revokes the key for good |
+
+## API keys
+
+| Call | Who | What |
+| --- | --- | --- |
+| `GET /admin/v1/api-keys` | viewer | Every key with its prefix, scopes, sites, expiry and revocation; never the key |
+| `POST /admin/v1/api-keys` `{name, scopes, siteIds?, expiresAt?}` | admin | A new key, returned once in this response; scopes from `read:stats`, `read:events`, `stream:read`; no `siteIds` means every site |
+| `DELETE /admin/v1/api-keys/:id` | admin | Revokes the key for good |
+
+Keys are `kz_live_` and 32 base62 characters; Postgres keeps the first 12 characters and the SHA-256 of the key. The format is fixed by [`contracts/api-keys`](../../../contracts/api-keys), which `crates/auth` runs too. The Rust services read `service_api_keys` and hear changes on `kurzhaar_api_keys`.
 
 The collector sees a change within seconds through `collector_site_keys` and the `kurzhaar_sites` notification, and within a minute at the latest.
 
