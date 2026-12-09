@@ -14,6 +14,12 @@ async fn main() {
         println!("collector {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    // spec: REQ-ADMIN-Y9T1
+    // `collector --healthcheck` asks a running instance on this host for /readyz; images
+    // without curl use it as their container health check.
+    if std::env::args().nth(1).as_deref() == Some("--healthcheck") {
+        std::process::exit(healthcheck());
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
@@ -169,6 +175,24 @@ async fn main() {
     })
     .await
     .expect("server");
+}
+
+fn healthcheck() -> i32 {
+    use std::io::{Read, Write};
+    let listen =
+        std::env::var("KURZHAAR_COLLECTOR_LISTEN").unwrap_or_else(|_| "0.0.0.0:8080".into());
+    let port = listen.rsplit(':').next().unwrap_or("8080");
+    let Ok(mut stream) = std::net::TcpStream::connect(format!("127.0.0.1:{port}")) else {
+        return 1;
+    };
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+    let request = "GET /readyz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    if stream.write_all(request.as_bytes()).is_err() {
+        return 1;
+    }
+    let mut reply = String::new();
+    let _ = stream.read_to_string(&mut reply);
+    i32::from(!reply.starts_with("HTTP/1.1 200"))
 }
 
 fn fail(message: &str) -> ! {

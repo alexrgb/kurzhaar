@@ -177,6 +177,27 @@ jobs:
             COMPOSE_PROFILES="$profiles" docker compose config --quiet
           done
 
+  compose-smoke:
+    name: Compose (minimal stack smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Start the minimal stack from this repository
+        working-directory: deploy/compose
+        run: |
+          cp .env.example .env
+          COMPOSE_PROFILES=minimal docker compose up -d --wait --build
+      - name: Smoke test
+        working-directory: deploy/compose
+        run: node --test smoke.test.mts
+      - name: Logs on failure
+        if: failure()
+        working-directory: deploy/compose
+        run: COMPOSE_PROFILES=minimal docker compose logs --no-color --tail 200
+
   images:
     # Every image of deploy/images.json, built for amd64 and started once (REQ-RELEASE-XDHQ,
     # ADR-131K). Pushes nothing; arm64 is built on release only.
