@@ -1,13 +1,25 @@
 #!/usr/bin/env node
 import pg from 'pg';
 import { start } from './app.ts';
+import { createUser } from './auth.ts';
+import { inTransaction } from './db.ts';
 import { ConfigError, loadConfig, required } from './config.ts';
 import { migrate, MigrationError } from './migrate.ts';
 
 const usage = `usage:
   kurzhaar-admin migrate    apply the Postgres migrations (KURZHAAR_ADMIN_MIGRATE_DATABASE_URL)
-  kurzhaar-admin serve      run the service (KURZHAAR_ADMIN_DATABASE_URL, KURZHAAR_ADMIN_LISTEN,
-                            KURZHAAR_ADMIN_METRICS_LISTEN)`;
+  kurzhaar-admin serve      run the service (KURZHAAR_ADMIN_DATABASE_URL, KURZHAAR_ADMIN_SESSION_KEY,
+                            KURZHAAR_ADMIN_LISTEN, KURZHAAR_ADMIN_METRICS_LISTEN)
+  kurzhaar-admin create-owner --email ADDRESS
+                            create an owner; the password is read from standard input
+                            (KURZHAAR_ADMIN_DATABASE_URL)`;
+
+/** Standard input without its final line break. */
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
+}
 
 const [cmd] = process.argv.slice(2);
 
@@ -22,6 +34,24 @@ try {
     } finally {
       await client.end();
     }
+  } else if (cmd === 'create-owner') {
+    // spec: REQ-ADMIN-0FJJ
+    const i = process.argv.indexOf('--email');
+    const email = i > 0 ? process.argv[i + 1] : undefined;
+    if (!email) {
+      console.error(usage);
+      process.exit(2);
+    }
+    const url = required(process.env, 'KURZHAAR_ADMIN_DATABASE_URL');
+    if (process.stdin.isTTY) process.stderr.write('password (input is not hidden; pipe it in to keep it off the screen): ');
+    const password = await readStdin();
+    const pool = new pg.Pool({ connectionString: url.expose(), max: 1 });
+    try {
+      const user = await inTransaction(pool, (c) => createUser(c, 'system', email, 'owner', password));
+      console.log(`created owner ${user.email} (${user.id})`);
+    } finally {
+      await pool.end();
+    }
   } else if (cmd === 'serve') {
     await start(loadConfig());
   } else {
@@ -29,6 +59,12 @@ try {
     process.exit(2);
   }
 } catch (e) {
+  const status = (e as { getStatus?: () => number }).getStatus?.();
+  if (status) {
+    // A refusal from the user rules (weak password, existing e-mail).
+    console.error(`kurzhaar-admin: ${(e as { message: string }).message}`);
+    process.exit(1);
+  }
   if (e instanceof ConfigError || e instanceof MigrationError) {
     console.error(`kurzhaar-admin: ${e.message}`);
     process.exit(1);

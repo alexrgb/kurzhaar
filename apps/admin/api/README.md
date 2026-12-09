@@ -2,7 +2,7 @@
 
 Backend of the admin panel (ADR-5F8M). It owns the Postgres metadata schema: sites, site keys, session salts, API keys, users and the audit log, and the views the Rust services read. See [`docs/data-model.md`](../../../docs/data-model.md#postgres).
 
-So far the package holds the schema, its migration command and a service that answers health checks and runs the salt jobs. The admin API and sign-in follow.
+So far the package holds the schema, its migration command, and a service with health checks, the salt jobs, sign-in and user management. Sites and keys follow.
 
 The package is compiled with `tsc` (NestJS needs decorators): `pnpm build` writes `dist/`, and `kurzhaar-admin` is `node dist/src/cli.js`.
 
@@ -25,12 +25,31 @@ KURZHAAR_ADMIN_DATABASE_URL=postgres://kurzhaar_admin:...@host/kurzhaar node dis
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `KURZHAAR_ADMIN_DATABASE_URL` | required | A login in `kurzhaar_admin_app` |
+| `KURZHAAR_ADMIN_SESSION_KEY` | required | 64 hex characters, the Ed25519 seed that signs access tokens (`openssl rand -hex 32`); same on every replica |
 | `KURZHAAR_ADMIN_LISTEN` | `0.0.0.0:8090` | `/healthz`, `/readyz` (Postgres answers), later the API |
 | `KURZHAAR_ADMIN_METRICS_LISTEN` | `0.0.0.0:9091` | `/metrics`; do not publish it |
 
 **Salt jobs.** At start and then every minute the service makes sure `session_salts` holds random 32-byte salts for the current and the next UTC day, and overwrites, deletes and vacuums salts more than ten minutes past their day (REQ-ADMIN-2F2V, REQ-PRIVACY-E4TN). A run holds an advisory lock, so replicas take turns. If the service is down for more than a day, the collector falls back to an in-memory salt for that day; alert on `kurzhaar_admin_salt_job_runs_total{result="error"}` and on `kurzhaar_admin_salts_created_total` not growing.
 
-## Roles
+## Users and sign-in
+
+Create the first owner from the command line; the HTTP API has no sign-up and no default account. The password (at least 12 characters) is read from standard input:
+
+```bash
+printf '%s' "$PASSWORD" | KURZHAAR_ADMIN_DATABASE_URL=... node dist/src/cli.js create-owner --email you@example.com
+```
+
+| Call | Who | What |
+| --- | --- | --- |
+| `POST /admin/v1/auth/sign-in` `{email, password}` | anyone | Sets the `kz_access` (15 minutes) and `kz_refresh` (7 days) cookies |
+| `POST /admin/v1/auth/refresh` | anyone with `kz_refresh` | Replaces both; a refresh token used twice ends every session of its user |
+| `POST /admin/v1/auth/sign-out` | anyone | Ends the session, clears the cookies |
+| `GET /admin/v1/me` | viewer | The signed-in user |
+| `GET /admin/v1/users`, `POST /admin/v1/users` `{email, role, password}`, `PATCH /admin/v1/users/:id` `{role?, disabled?}` | owner | Manage users; the last active owner cannot be demoted or disabled |
+
+Every request that changes state must carry the header `X-Kurzhaar-CSRF: 1`. Cookies are `HttpOnly`, `Secure` and `SameSite=Strict`, so serve the admin over HTTPS (browsers also accept them on `http://localhost`). Passwords are hashed with argon2id (Node's built-in `crypto.argon2`, so Node 24.7 or later). Failed sign-ins are limited per client address (20 in 15 minutes) and per account (5 in 15 minutes), in the memory of each replica. Sign-ins, user changes and reused refresh tokens are written to `audit_log`.
+
+## Postgres roles
 
 The migrations create three `NOLOGIN` group roles. Give each component a login role that is a member of exactly one of them:
 
