@@ -37,7 +37,7 @@ x-consumer: &consumer
     args:
       PACKAGE: kurzhaar-consumer
       BIN: consumer
-  image: kurzhaar-consumer:${KURZHAAR_VERSION:-dev}
+  image: ghcr.io/alexrgb/kurzhaar-consumer:${KURZHAAR_VERSION:-dev}
   restart: unless-stopped
   healthcheck:
     test: ["CMD", "/usr/local/bin/service", "--healthcheck"]
@@ -50,7 +50,7 @@ x-schema: &schema
   build:
     context: ../..
     dockerfile: deploy/docker/schema.Dockerfile
-  image: kurzhaar-schema:${KURZHAAR_VERSION:-dev}
+  image: ghcr.io/alexrgb/kurzhaar-schema:${KURZHAAR_VERSION:-dev}
   restart: "no"
 
 services:

@@ -1,0 +1,34 @@
+[
+  {
+    "name": "kurzhaar-collector",
+    "title": "Kurzhaar collector",
+    "dockerfile": "deploy/docker/rust.Dockerfile",
+    "build_args": { "PACKAGE": "kurzhaar-collector", "BIN": "collector" },
+    "smoke": ["--version"],
+    "prints_version": true
+  },
+  {
+    "name": "kurzhaar-consumer",
+    "title": "Kurzhaar consumer",
+    "dockerfile": "deploy/docker/rust.Dockerfile",
+    "build_args": { "PACKAGE": "kurzhaar-consumer", "BIN": "consumer" },
+    "smoke": ["--version"],
+    "prints_version": true
+  },
+  {
+    "name": "kurzhaar-erase",
+    "title": "Kurzhaar erase",
+    "dockerfile": "deploy/docker/rust.Dockerfile",
+    "build_args": { "PACKAGE": "kurzhaar-erasure", "BIN": "kurzhaar-erase" },
+    "smoke": ["--version"],
+    "prints_version": true
+  },
+  {
+    "name": "kurzhaar-schema",
+    "title": "Kurzhaar schema migration",
+    "dockerfile": "deploy/docker/schema.Dockerfile",
+    "build_args": {},
+    "smoke": ["render", "raw"],
+    "prints_version": false
+  }
+]
