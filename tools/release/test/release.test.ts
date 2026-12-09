@@ -95,13 +95,22 @@ test('the notes are the section followed by every image and its digest', () => {
 // verifies: REQ-RELEASE-XDHQ.S4 (one list feeds both workflows, and every entry in it can be built)
 test('deploy/images.json is valid and both workflows read it', () => {
   const images = parseImages(readFileSync(`${root}deploy/images.json`, 'utf8'));
-  assert.deepEqual(images.map((i) => i.name), ['kurzhaar-collector', 'kurzhaar-consumer', 'kurzhaar-erase', 'kurzhaar-schema']);
+  assert.deepEqual(images.map((i) => i.name), ['kurzhaar-collector', 'kurzhaar-consumer', 'kurzhaar-erase', 'kurzhaar-schema', 'kurzhaar-admin']);
   for (const i of images) assert.ok(existsSync(`${root}${i.dockerfile}`), i.dockerfile);
   for (const wf of ['ci.yml', 'release.yml']) {
     const text = readFileSync(`${root}.github/workflows/${wf}`, 'utf8');
     assert.ok(text.includes('tools/release/src/cli.ts images'), `${wf} reads the list through the release tool`);
-    assert.ok(!/kurzhaar-(collector|consumer|erase|schema)\b/.test(text), `${wf} names no image itself`);
+    assert.ok(!/kurzhaar-(collector|consumer|erase|schema|admin)\b/.test(text), `${wf} names no image itself`);
   }
+});
+
+// verifies: REQ-RELEASE-TY1R.S8 (whatever compose pulls by KURZHAAR_VERSION is released)
+test('every Kurzhaar image compose names is released', () => {
+  const released = parseImages(readFileSync(`${root}deploy/images.json`, 'utf8')).map((i) => i.name);
+  const compose = readFileSync(`${root}deploy/compose/docker-compose.yml`, 'utf8');
+  const named = [...compose.matchAll(/image: ghcr\.io\/alexrgb\/([a-z0-9-]+):\$\{KURZHAAR_VERSION/g)].map((m) => m[1]!);
+  assert.ok(named.includes('kurzhaar-admin'));
+  for (const name of named) assert.ok(released.includes(name), `${name} is not in deploy/images.json`);
 });
 
 test('an unusable image list is refused', () => {

@@ -38,3 +38,7 @@ The system SHALL, when a `platform@X.Y.Z` tag is pushed on a commit of `main`, c
 #### Scenario: Running the workflow again {#S7}
 - **WHEN** the workflow runs again for a tag that already has a GitHub Release
 - **THEN** it republishes the same tags from the same commit and updates that Release instead of creating a second one
+
+#### Scenario: Compose can pull the release {#S8}
+- **WHEN** `deploy/compose/docker-compose.yml` names a Kurzhaar image tagged with `KURZHAAR_VERSION`, such as the admin backend's `kurzhaar-admin`
+- **THEN** that image is listed in `deploy/images.json`, so a release publishes it under the same version
