@@ -2,7 +2,7 @@
 
 Backend of the admin panel (ADR-5F8M). It owns the Postgres metadata schema: sites, site keys, session salts, API keys, users and the audit log, and the views the Rust services read. See [`docs/data-model.md`](../../../docs/data-model.md#postgres).
 
-So far the package holds the schema, its migration command, and a service with health checks, the salt jobs, sign-in and user management. Sites and keys follow.
+So far the package holds the schema, its migration command, and a service with health checks, the salt jobs, sign-in, users, and sites with their keys. API keys follow.
 
 The package is compiled with `tsc` (NestJS needs decorators): `pnpm build` writes `dist/`, and `kurzhaar-admin` is `node dist/src/cli.js`.
 
@@ -46,6 +46,19 @@ printf '%s' "$PASSWORD" | KURZHAAR_ADMIN_DATABASE_URL=... node dist/src/cli.js c
 | `POST /admin/v1/auth/sign-out` | anyone | Ends the session, clears the cookies |
 | `GET /admin/v1/me` | viewer | The signed-in user |
 | `GET /admin/v1/users`, `POST /admin/v1/users` `{email, role, password}`, `PATCH /admin/v1/users/:id` `{role?, disabled?}` | owner | Manage users; the last active owner cannot be demoted or disabled |
+
+## Sites
+
+| Call | Who | What |
+| --- | --- | --- |
+| `GET /admin/v1/sites`, `GET /admin/v1/sites/:id` | viewer | Sites that are not deleted; one site with its keys |
+| `POST /admin/v1/sites` `{name, timezone?}` | admin | A new site with a generated 12-character id and one key; the time zone is an IANA name, `UTC` by default |
+| `PATCH /admin/v1/sites/:id` `{name?, timezone?, enabled?}` | admin | The id never changes |
+| `DELETE /admin/v1/sites/:id` | admin | Hides the site and its keys for good; its events stay |
+| `POST /admin/v1/sites/:id/keys` | admin | Another public key, so a key can be replaced without a gap |
+| `DELETE /admin/v1/sites/:id/keys/:key` | admin | Revokes the key for good |
+
+The collector sees a change within seconds through `collector_site_keys` and the `kurzhaar_sites` notification, and within a minute at the latest.
 
 Every request that changes state must carry the header `X-Kurzhaar-CSRF: 1`. Cookies are `HttpOnly`, `Secure` and `SameSite=Strict`, so serve the admin over HTTPS (browsers also accept them on `http://localhost`). Passwords are hashed with argon2id (Node's built-in `crypto.argon2`, so Node 24.7 or later). Failed sign-ins are limited per client address (20 in 15 minutes) and per account (5 in 15 minutes), in the memory of each replica. Sign-ins, user changes and reused refresh tokens are written to `audit_log`.
 

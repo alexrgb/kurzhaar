@@ -18,6 +18,7 @@ import { AuthController, AuthGuard, CLOCK, CsrfGuard, Limiters, MeController, PO
 import type { AdminConfig } from './config.ts';
 import { Metrics } from './metrics.ts';
 import { SaltJobs } from './salts.ts';
+import { SitesController } from './sites.ts';
 
 export const CONFIG = Symbol('AdminConfig');
 export { CLOCK, POOL };
@@ -84,7 +85,7 @@ export class AppModule {
     const logger = new Logger('salts');
     return {
       module: AppModule,
-      controllers: [HealthController, AuthController, MeController, UsersController],
+      controllers: [HealthController, AuthController, MeController, UsersController, SitesController],
       providers: [
         // Order matters: the CSRF check runs before the session check.
         { provide: APP_GUARD, useClass: CsrfGuard },

@@ -55,10 +55,11 @@ test('the service answers health checks, serves metrics and creates the salts at
     const metricsPort = (running.metricsServer.address() as { port: number }).port;
     assert.equal((await fetch(`${base}/healthz`)).status, 200);
     assert.equal((await fetch(`${base}/readyz`)).status, 200);
+    // The salts are visible before the run that made them has finished and been counted.
     let n = 0;
-    for (let i = 0; i < 50 && n < 2; i++) {
+    for (let i = 0; i < 50 && (n < 2 || running.metrics.saltRuns.ok < 1); i++) {
       n = (await db.admin.query('SELECT count(*)::int AS n FROM collector_salts')).rows[0].n;
-      if (n < 2) await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 100));
     }
     assert.equal(n, 2);
     const text = await (await fetch(`http://127.0.0.1:${metricsPort}/metrics`)).text();
