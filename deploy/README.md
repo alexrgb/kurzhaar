@@ -1,8 +1,8 @@
 # deploy
 
-Docker Compose stack for local development and self-hosting. It contains the infrastructure (ClickHouse, Postgres, queue), the one-shot schema migration and the **consumers** (one per sink). The collector, public-api, mcp, stream, admin and dashboard are not implemented as services yet; placeholders are commented out at the bottom of `compose/docker-compose.yml`.
+Docker Compose stack for local development and self-hosting. It contains the infrastructure (ClickHouse, Postgres, queue), the one-shot schema migrations, the **admin backend**, the **collector** and the **consumers** (one per sink). The public-api, mcp, stream, admin web app and dashboard are not implemented as services yet; placeholders are commented out at the bottom of `compose/docker-compose.yml`.
 
-Layout: `compose/` (compose file, `.env.example`, ClickHouse config), `docker/` (Dockerfiles for the Rust services and the schema tool), `proxy/` (reverse proxy, later).
+Layout: `compose/` (compose file, `.env.example`, ClickHouse config, Postgres logins, smoke test), `docker/` (Dockerfiles for the Rust services, the admin backend and the schema tool), `proxy/` (reverse proxy, later).
 
 ## Quick start
 
@@ -14,12 +14,36 @@ docker compose up -d --wait
 
 `COMPOSE_PROFILES` in `.env` selects what runs (default `minimal`). You can also pass `--profile` flags instead. Requires Docker Compose v2.20 or newer.
 
+## Admin backend and collector
+
+With `minimal` and with `full` plus a queue profile, compose also starts:
+
+1. `admin-migrate`: applies the Postgres migrations as the database owner and exits.
+2. `postgres-logins`: creates or updates the logins `kurzhaar_admin` (member of `kurzhaar_admin_app`) and `kurzhaar_collector_login` (member of `kurzhaar_collector` only) with `POSTGRES_ADMIN_PASSWORD` and `POSTGRES_COLLECTOR_PASSWORD`, and exits.
+3. `admin`: the admin API on `ADMIN_PORT` (default 8090); it creates today's and tomorrow's salts.
+4. `collector` (`collector-kafka`, `collector-rabbitmq` with those queue profiles) on `COLLECTOR_PORT` (default 8080). It reads sites, keys and salts from Postgres and hears changes within seconds.
+
+Set `KURZHAAR_ADMIN_SESSION_KEY` (`openssl rand -hex 32`) and the two login passwords before exposing anything. Create the first owner; the password is read from standard input:
+
+```bash
+docker compose run --rm -T --no-deps admin create-owner --email you@example.com
+```
+
+Then sign in with `POST /admin/v1/auth/sign-in` and create sites under `/admin/v1/sites` (see `apps/admin/api/README.md` and `contracts/openapi/admin-api.json`).
+
+`smoke.test.mts` checks a running `minimal` stack end to end: schema, salts, logins, and a site created through the API being collected:
+
+```bash
+docker compose up -d --wait
+node --test smoke.test.mts
+```
+
 ## Profiles
 
 | Profile | Starts | Use it for |
 | --- | --- | --- |
-| `minimal` | 1 ClickHouse (databases `kurzhaar_raw`, `kurzhaar_api`, `kurzhaar_dashboard`), Postgres, Redis, the schema migration and 3 consumers | development, small installs |
-| `full` | 3 ClickHouse servers (RAW, API, dashboard; ADR XET8), Postgres, the schema migration. **Add one queue profile.** | production-like setups |
+| `minimal` | 1 ClickHouse (databases `kurzhaar_raw`, `kurzhaar_api`, `kurzhaar_dashboard`), Postgres, Redis, the schema migrations, the admin backend, the collector and 3 consumers | development, small installs |
+| `full` | 3 ClickHouse servers (RAW, API, dashboard; ADR XET8), Postgres, the schema migrations and the admin backend. **Add one queue profile**, which brings the collector and the consumers. | production-like setups |
 | `queue-redis` | Redis (Redis Streams) and, with `full`, the three consumers | queue for `full` |
 | `queue-kafka` | Kafka, single-node KRaft, and, with `full`, topic creation and the three consumers | queue for `full` |
 | `queue-rabbitmq` | RabbitMQ with management UI and, with `full`, topology import and the three consumers | queue for `full` |

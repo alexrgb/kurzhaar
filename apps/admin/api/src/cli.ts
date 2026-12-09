@@ -14,7 +14,9 @@ const usage = `usage:
   kurzhaar-admin create-owner --email ADDRESS
                             create an owner; the password is read from standard input
                             (KURZHAAR_ADMIN_DATABASE_URL)
-  kurzhaar-admin openapi    print the OpenAPI document of the admin API`;
+  kurzhaar-admin openapi    print the OpenAPI document of the admin API
+  kurzhaar-admin healthcheck
+                            exit 0 when the service on this host is ready (KURZHAAR_ADMIN_LISTEN)`;
 
 /** Standard input without its final line break. */
 async function readStdin(): Promise<string> {
@@ -54,6 +56,11 @@ try {
     } finally {
       await pool.end();
     }
+  } else if (cmd === 'healthcheck') {
+    // For images without curl: ask the service listening on this host for /readyz.
+    const port = (process.env.KURZHAAR_ADMIN_LISTEN ?? '0.0.0.0:8090').split(':').pop();
+    const res = await fetch(`http://127.0.0.1:${port}/readyz`, { signal: AbortSignal.timeout(3000) }).catch(() => undefined);
+    process.exit(res?.ok ? 0 : 1);
   } else if (cmd === 'openapi') {
     process.stdout.write(render(await buildDocument()));
   } else if (cmd === 'serve') {

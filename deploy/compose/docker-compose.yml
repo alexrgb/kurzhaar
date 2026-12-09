@@ -9,9 +9,9 @@
 #   queue-kafka    Kafka (single-node KRaft), its topics and, with "full", the consumers
 #   queue-rabbitmq RabbitMQ, its topology and, with "full", the consumers
 #
-# See deploy/README.md. The schema migration and the consumers are built from this
-# repository. The other application services are not implemented yet; their placeholders
-# are at the bottom of this file and are commented out.
+# See deploy/README.md. The schema migrations, the admin backend, the collector and the
+# consumers are built from this repository. The other application services are not
+# implemented yet; their placeholders are at the bottom of this file and are commented out.
 
 name: kurzhaar
 
@@ -46,6 +46,45 @@ x-consumer: &consumer
     retries: 6
     start_period: 15s
 
+# The collector, one per queue: the queue profile in use starts its own (minimal uses Redis).
+x-admin: &admin
+  build:
+    context: ../..
+    dockerfile: deploy/docker/admin.Dockerfile
+  image: ghcr.io/alexrgb/kurzhaar-admin:${KURZHAAR_VERSION:-dev}
+  restart: unless-stopped
+
+x-collector: &collector
+  build:
+    context: ../..
+    dockerfile: deploy/docker/rust.Dockerfile
+    args:
+      PACKAGE: kurzhaar-collector
+      BIN: collector
+  image: ghcr.io/alexrgb/kurzhaar-collector:${KURZHAAR_VERSION:-dev}
+  restart: unless-stopped
+  ports:
+    - "${BIND_ADDRESS:-127.0.0.1}:${COLLECTOR_PORT:-8080}:8080"
+  healthcheck:
+    test: ["CMD", "/usr/local/bin/service", "--healthcheck"]
+    interval: 5s
+    timeout: 5s
+    retries: 12
+    start_period: 10s
+
+x-collector-env: &collector-env
+  KURZHAAR_COLLECTOR_LISTEN: 0.0.0.0:8080
+  KURZHAAR_COLLECTOR_METRICS_LISTEN: 0.0.0.0:9090
+  # The login is a member of kurzhaar_collector only: it reads collector_site_keys and
+  # collector_salts and nothing else (ADR-5F8M).
+  KURZHAAR_COLLECTOR_POSTGRES_URL: postgres://kurzhaar_collector_login:${POSTGRES_COLLECTOR_PASSWORD:-kurzhaar_dev_collector}@postgres:5432/${POSTGRES_DB:-kurzhaar}
+  # Optional: 64 hex characters (openssl rand -hex 32). Without it identify ids are dropped.
+  KURZHAAR_COLLECTOR_IDENTITY_KEY: ${KURZHAAR_IDENTITY_KEY:-}
+
+x-collector-needs: &collector-needs
+  postgres-logins: { condition: service_completed_successfully }
+  admin: { condition: service_healthy }
+
 x-schema: &schema
   build:
     context: ../..
@@ -72,6 +111,91 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # ------------------------------------------------------------ Admin backend
+  # admin-migrate applies the Postgres migrations as the owner and exits (ADR-5F8M);
+  # postgres-logins then makes one login per service in its group role; admin serves the
+  # admin API on port 8090 and creates the daily salts.
+  admin-migrate:
+    <<: *admin
+    profiles: [minimal, full]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      KURZHAAR_ADMIN_MIGRATE_DATABASE_URL: postgres://${POSTGRES_USER:-kurzhaar}:${POSTGRES_PASSWORD:-kurzhaar_dev}@postgres:5432/${POSTGRES_DB:-kurzhaar}
+    command: ["migrate"]
+    healthcheck:
+      disable: true
+
+  postgres-logins:
+    image: postgres:${POSTGRES_VERSION:-17}-alpine
+    profiles: [minimal, full]
+    restart: "no"
+    depends_on:
+      admin-migrate: { condition: service_completed_successfully }
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-kurzhaar}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-kurzhaar_dev}
+      PGDATABASE: ${POSTGRES_DB:-kurzhaar}
+      ADMIN_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-kurzhaar_dev_admin}
+      COLLECTOR_PASSWORD: ${POSTGRES_COLLECTOR_PASSWORD:-kurzhaar_dev_collector}
+    volumes:
+      - ./postgres/logins.sql:/logins.sql:ro
+    entrypoint:
+      - sh
+      - -c
+      - psql -v ON_ERROR_STOP=1 -q -v admin_password="$$ADMIN_PASSWORD" -v collector_password="$$COLLECTOR_PASSWORD" -f /logins.sql
+
+  admin:
+    <<: *admin
+    profiles: [minimal, full]
+    depends_on:
+      postgres-logins: { condition: service_completed_successfully }
+    environment:
+      KURZHAAR_ADMIN_DATABASE_URL: postgres://kurzhaar_admin:${POSTGRES_ADMIN_PASSWORD:-kurzhaar_dev_admin}@postgres:5432/${POSTGRES_DB:-kurzhaar}
+      # 64 hex characters (openssl rand -hex 32). It signs the sign-in sessions.
+      KURZHAAR_ADMIN_SESSION_KEY: ${KURZHAAR_ADMIN_SESSION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
+      KURZHAAR_ADMIN_LISTEN: 0.0.0.0:8090
+      KURZHAAR_ADMIN_METRICS_LISTEN: 0.0.0.0:9091
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${ADMIN_PORT:-8090}:8090"
+
+  # ---------------------------------------------------------------- Collector
+  # Reads its sites, keys and salts from Postgres and hears changes at once (ADR-5F8M).
+  collector:
+    <<: *collector
+    profiles: [minimal, queue-redis]
+    depends_on:
+      <<: *collector-needs
+      redis: { condition: service_healthy }
+    environment:
+      <<: *collector-env
+      KURZHAAR_COLLECTOR_QUEUE: redis
+      KURZHAAR_COLLECTOR_QUEUE_URL: redis://:${REDIS_PASSWORD:-kurzhaar_dev}@redis:6379
+
+  collector-kafka:
+    <<: *collector
+    profiles: [queue-kafka]
+    depends_on:
+      <<: *collector-needs
+      kafka-topics: { condition: service_completed_successfully }
+    environment:
+      <<: *collector-env
+      KURZHAAR_COLLECTOR_QUEUE: kafka
+      KURZHAAR_COLLECTOR_QUEUE_URL: kafka://kafka:9092
+
+  collector-rabbitmq:
+    <<: *collector
+    profiles: [queue-rabbitmq]
+    depends_on:
+      <<: *collector-needs
+      rabbitmq-topology: { condition: service_completed_successfully }
+    environment:
+      <<: *collector-env
+      KURZHAAR_COLLECTOR_QUEUE: rabbitmq
+      KURZHAAR_COLLECTOR_QUEUE_URL: amqp://${RABBITMQ_USER:-kurzhaar}:${RABBITMQ_PASSWORD:-kurzhaar_dev}@rabbitmq:5672/%2f
 
   # ------------------------------------------------- ClickHouse: minimal profile
   # One server, three databases (kurzhaar_raw, kurzhaar_api, kurzhaar_dashboard),
@@ -453,14 +577,10 @@ services:
   # NOT IMPLEMENTED YET. No images exist for these services. When they do,
   # uncomment, set the image, and make them depend_on the infrastructure above.
   #
-  # collector:      # accepts tracker events, publishes to the queue
-  #   image: ghcr.io/alexrgb/kurzhaar-collector:TODO
-  #   profiles: [minimal, full]
-  #   depends_on: { postgres: { condition: service_healthy } }
   # public-api:     # public analytics API
   # mcp:            # read-only MCP server
   # stream:         # public WebSocket stream of raw events
-  # admin:          # admin app
+  # admin-ui:       # admin web app
   # dashboard:      # dashboard app
 
 volumes:
