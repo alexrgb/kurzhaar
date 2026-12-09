@@ -13,6 +13,7 @@ import {
   type OnModuleDestroy,
 } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { ApiExcludeController } from '@nestjs/swagger';
 import pg from 'pg';
 import { AuthController, AuthGuard, CLOCK, CsrfGuard, Limiters, MeController, POOL, Public, SESSION_KEY, UsersController } from './auth.ts';
 import type { AdminConfig } from './config.ts';
@@ -26,6 +27,7 @@ export { CLOCK, POOL };
 
 @Controller()
 @Public()
+@ApiExcludeController()
 export class HealthController {
   constructor(@Inject(POOL) private readonly pool: pg.Pool) {}
 
