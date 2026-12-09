@@ -3,7 +3,9 @@
 // notification triggers of the schema (ADR-DW71, REQ-ADMIN-M6W0).
 import { randomBytes } from 'node:crypto';
 import { Body, Controller, Delete, Get, HttpCode, HttpException, Inject, Param, Patch, Post, Req } from '@nestjs/common';
+import { ApiBody, ApiCookieAuth, ApiCreatedResponse, ApiHeader, ApiNoContentResponse, ApiOkResponse, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
+import { ERROR, NEW_SITE, SITE, SITE_CHANGE, SITE_KEY } from './schemas.ts';
 import type pg from 'pg';
 import { AtLeast, POOL, type User } from './auth.ts';
 import { audit, inTransaction } from './db.ts';
@@ -65,6 +67,9 @@ function timezone(v: unknown): string {
 const SITE_COLUMNS = 'id, name, timezone, enabled, created_at AS "createdAt"';
 
 @Controller('admin/v1/sites')
+@ApiTags('sites')
+@ApiCookieAuth('session')
+@ApiResponse({ status: 401, schema: ERROR, description: 'Not signed in' })
 export class SitesController {
   constructor(@Inject(POOL) private readonly pool: pg.Pool) {}
 
@@ -84,12 +89,15 @@ export class SitesController {
   }
 
   @Get()
+  @ApiOkResponse({ schema: { type: 'array', items: SITE } })
   async list(): Promise<Site[]> {
     const { rows } = await this.pool.query<Site>(`SELECT ${SITE_COLUMNS} FROM sites WHERE deleted_at IS NULL ORDER BY created_at, id`);
     return rows;
   }
 
   @Get(':id')
+  @ApiOkResponse({ schema: SITE })
+  @ApiResponse({ status: 404, schema: ERROR })
   async get(@Param('id') id: string): Promise<Site> {
     const { rows } = await this.pool.query<Site>(`SELECT ${SITE_COLUMNS} FROM sites WHERE id = $1 AND deleted_at IS NULL`, [id]);
     if (!rows[0]) throw notFound();
@@ -99,6 +107,10 @@ export class SitesController {
   // spec: REQ-ADMIN-A5AQ
   @Post()
   @AtLeast('admin')
+  @ApiHeader({ name: 'X-Kurzhaar-CSRF', required: true, schema: { type: 'string', enum: ['1'] } })
+  @ApiBody({ schema: NEW_SITE })
+  @ApiCreatedResponse({ schema: SITE })
+  @ApiResponse({ status: 400, schema: ERROR })
   async create(@Body() body: unknown, @Req() req: AuthedRequest): Promise<Site> {
     const b = (body ?? {}) as Record<string, unknown>;
     if ('id' in b) throw badRequest('the site id is generated and cannot be chosen');
@@ -118,6 +130,10 @@ export class SitesController {
   // spec: REQ-ADMIN-A5AQ
   @Patch(':id')
   @AtLeast('admin')
+  @ApiHeader({ name: 'X-Kurzhaar-CSRF', required: true, schema: { type: 'string', enum: ['1'] } })
+  @ApiBody({ schema: SITE_CHANGE })
+  @ApiOkResponse({ schema: SITE })
+  @ApiResponse({ status: 404, schema: ERROR })
   async update(@Param('id') id: string, @Body() body: unknown, @Req() req: AuthedRequest): Promise<Site> {
     const b = (body ?? {}) as Record<string, unknown>;
     if ('id' in b) throw badRequest('the site id cannot change');
@@ -146,6 +162,8 @@ export class SitesController {
   @Delete(':id')
   @AtLeast('admin')
   @HttpCode(204)
+  @ApiHeader({ name: 'X-Kurzhaar-CSRF', required: true, schema: { type: 'string', enum: ['1'] } })
+  @ApiNoContentResponse({ description: 'Deleted; events are kept' })
   async remove(@Param('id') id: string, @Req() req: AuthedRequest): Promise<void> {
     await inTransaction(this.pool, async (c) => {
       await this.locked(c, id);
@@ -157,6 +175,8 @@ export class SitesController {
   // spec: REQ-ADMIN-X930
   @Post(':id/keys')
   @AtLeast('admin')
+  @ApiHeader({ name: 'X-Kurzhaar-CSRF', required: true, schema: { type: 'string', enum: ['1'] } })
+  @ApiCreatedResponse({ schema: SITE_KEY })
   async addKey(@Param('id') id: string, @Req() req: AuthedRequest): Promise<SiteKey> {
     return inTransaction(this.pool, async (c) => {
       await this.locked(c, id);
@@ -174,6 +194,8 @@ export class SitesController {
   @Delete(':id/keys/:key')
   @AtLeast('admin')
   @HttpCode(204)
+  @ApiHeader({ name: 'X-Kurzhaar-CSRF', required: true, schema: { type: 'string', enum: ['1'] } })
+  @ApiNoContentResponse({ description: 'Revoked for good' })
   async revokeKey(@Param('id') id: string, @Param('key') key: string, @Req() req: AuthedRequest): Promise<void> {
     await inTransaction(this.pool, async (c) => {
       await this.locked(c, id);

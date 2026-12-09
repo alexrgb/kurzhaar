@@ -5,6 +5,7 @@ import { createUser } from './auth.ts';
 import { inTransaction } from './db.ts';
 import { ConfigError, loadConfig, required } from './config.ts';
 import { migrate, MigrationError } from './migrate.ts';
+import { buildDocument, render } from './openapi.ts';
 
 const usage = `usage:
   kurzhaar-admin migrate    apply the Postgres migrations (KURZHAAR_ADMIN_MIGRATE_DATABASE_URL)
@@ -12,7 +13,8 @@ const usage = `usage:
                             KURZHAAR_ADMIN_LISTEN, KURZHAAR_ADMIN_METRICS_LISTEN)
   kurzhaar-admin create-owner --email ADDRESS
                             create an owner; the password is read from standard input
-                            (KURZHAAR_ADMIN_DATABASE_URL)`;
+                            (KURZHAAR_ADMIN_DATABASE_URL)
+  kurzhaar-admin openapi    print the OpenAPI document of the admin API`;
 
 /** Standard input without its final line break. */
 async function readStdin(): Promise<string> {
@@ -52,6 +54,8 @@ try {
     } finally {
       await pool.end();
     }
+  } else if (cmd === 'openapi') {
+    process.stdout.write(render(await buildDocument()));
   } else if (cmd === 'serve') {
     await start(loadConfig());
   } else {

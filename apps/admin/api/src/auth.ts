@@ -18,6 +18,8 @@ import {
   type ExecutionContext,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { ApiBody, ApiCookieAuth, ApiHeader, ApiNoContentResponse, ApiOkResponse, ApiCreatedResponse, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ERROR, NEW_USER, SIGN_IN, USER, USER_CHANGE, USER_ROW } from './schemas.ts';
 import type { Request, Response } from 'express';
 import type pg from 'pg';
 import { audit, inTransaction } from './db.ts';
@@ -133,6 +135,7 @@ export class Limiters {
 }
 
 @Controller('admin/v1/auth')
+@ApiTags('auth')
 export class AuthController {
   constructor(
     @Inject(POOL) private readonly pool: pg.Pool,
@@ -160,6 +163,11 @@ export class AuthController {
   @Post('sign-in')
   @Public()
   @HttpCode(204)
+  @ApiHeader({ name: 'X-Kurzhaar-CSRF', required: true, schema: { type: 'string', enum: ['1'] } })
+  @ApiBody({ schema: SIGN_IN })
+  @ApiNoContentResponse({ description: 'Signed in; sets the kz_access and kz_refresh cookies' })
+  @ApiResponse({ status: 401, schema: ERROR, description: 'Wrong e-mail or password' })
+  @ApiResponse({ status: 429, schema: ERROR, description: 'Too many failed sign-ins' })
   async signIn(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
     const email = str(body, 'email').trim().toLowerCase();
     const password = str(body, 'password');
@@ -190,6 +198,9 @@ export class AuthController {
   @Post('refresh')
   @Public()
   @HttpCode(204)
+  @ApiHeader({ name: 'X-Kurzhaar-CSRF', required: true, schema: { type: 'string', enum: ['1'] } })
+  @ApiNoContentResponse({ description: 'New kz_access and kz_refresh cookies' })
+  @ApiResponse({ status: 401, schema: ERROR, description: 'Unknown, expired or reused refresh token' })
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
     const token = cookies(req).get(REFRESH_COOKIE);
     if (!token) throw unauthorized();
@@ -219,6 +230,8 @@ export class AuthController {
   @Post('sign-out')
   @Public()
   @HttpCode(204)
+  @ApiHeader({ name: 'X-Kurzhaar-CSRF', required: true, schema: { type: 'string', enum: ['1'] } })
+  @ApiNoContentResponse({ description: 'Session ended, cookies cleared' })
   async signOut(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
     const token = cookies(req).get(REFRESH_COOKIE);
     if (token) {
@@ -235,8 +248,11 @@ export class AuthController {
 }
 
 @Controller('admin/v1/me')
+@ApiTags('auth')
+@ApiCookieAuth('session')
 export class MeController {
   @Get()
+  @ApiOkResponse({ schema: USER })
   me(@Req() req: AuthedRequest): User {
     return req.user!;
   }
@@ -267,10 +283,14 @@ export async function createUser(c: pg.ClientBase, actor: string, email: string,
 // spec: REQ-ADMIN-AQKQ
 @Controller('admin/v1/users')
 @AtLeast('owner')
+@ApiTags('users')
+@ApiCookieAuth('session')
+@ApiResponse({ status: 403, schema: ERROR, description: 'Needs the owner role' })
 export class UsersController {
   constructor(@Inject(POOL) private readonly pool: pg.Pool) {}
 
   @Get()
+  @ApiOkResponse({ schema: { type: 'array', items: USER_ROW } })
   async list(): Promise<(User & { disabled: boolean })[]> {
     const { rows } = await this.pool.query(
       'SELECT id, email, role, disabled_at IS NOT NULL AS disabled FROM users ORDER BY created_at',
@@ -279,6 +299,10 @@ export class UsersController {
   }
 
   @Post()
+  @ApiHeader({ name: 'X-Kurzhaar-CSRF', required: true, schema: { type: 'string', enum: ['1'] } })
+  @ApiBody({ schema: NEW_USER })
+  @ApiCreatedResponse({ schema: USER })
+  @ApiResponse({ status: 409, schema: ERROR, description: 'The e-mail is taken' })
   async create(@Body() body: unknown, @Req() req: AuthedRequest): Promise<User> {
     const email = str(body, 'email').trim();
     const r = role((body as Record<string, unknown>).role);
@@ -287,6 +311,10 @@ export class UsersController {
   }
 
   @Patch(':id')
+  @ApiHeader({ name: 'X-Kurzhaar-CSRF', required: true, schema: { type: 'string', enum: ['1'] } })
+  @ApiBody({ schema: USER_CHANGE })
+  @ApiOkResponse({ schema: USER_ROW })
+  @ApiResponse({ status: 409, schema: ERROR, description: 'Would leave no active owner' })
   async update(@Param('id') id: string, @Body() body: unknown, @Req() req: AuthedRequest): Promise<User & { disabled: boolean }> {
     const b = (body ?? {}) as Record<string, unknown>;
     const newRole = b.role === undefined ? undefined : role(b.role);
