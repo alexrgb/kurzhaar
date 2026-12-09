@@ -1,0 +1,55 @@
+{
+  "description": "API key format (ADR-0GM5, ADR-5F8M): 'kz_live_' followed by 32 base62 characters [0-9A-Za-z]. The stored prefix is the first 12 characters; the stored hash is SHA-256 of the whole key as 64 lowercase hex characters. Every implementation must give these prefixes and hashes and refuse the malformed keys.",
+  "vectors": [
+    {
+      "key": "kz_live_00000000000000000000000000000000",
+      "prefix": "kz_live_0000",
+      "hash": "bee0a98190c8adb4fa51f6069a32f172d4e8d77e6fb1f1b79d3829d4e4208377"
+    },
+    {
+      "key": "kz_live_aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW",
+      "prefix": "kz_live_aB3d",
+      "hash": "1e91356639be523fa75484b1a2add814b6bac5cc42a162a9eddda638169e6fa4"
+    },
+    {
+      "key": "kz_live_ZZZZzzzz00009999AAAAaaaa1234abcd",
+      "prefix": "kz_live_ZZZZ",
+      "hash": "ccbe2b015594ee709551486cb002f61e433bd9c4bf7213f844440b416a546c80"
+    },
+    {
+      "key": "kz_live_Q8m2Xr4Lp0Vn7Tc1Ky5Hd9Wb3Gs6Fj2A",
+      "prefix": "kz_live_Q8m2",
+      "hash": "a995397d783ed101f8c7c52050b0a88d85bfc15b267cd4c4ad4ff58682a993f8"
+    }
+  ],
+  "malformed": [
+    {
+      "key": "kz_test_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "why": "another prefix"
+    },
+    {
+      "key": "kz_live_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "why": "31 characters"
+    },
+    {
+      "key": "kz_live_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "why": "33 characters"
+    },
+    {
+      "key": "kz_live_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-",
+      "why": "not base62"
+    },
+    {
+      "key": "KZ_LIVE_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "why": "upper-case prefix"
+    },
+    {
+      "key": "",
+      "why": "empty"
+    },
+    {
+      "key": " kz_live_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "why": "leading space"
+    }
+  ]
+}
