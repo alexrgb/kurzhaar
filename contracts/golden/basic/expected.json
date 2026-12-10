@@ -47,6 +47,16 @@
       "note": "10:59:59.999 falls in hour 10 and 11:00:00.000 in hour 11"
     },
     {
+      "name": "traffic by day",
+      "query": "traffic_by_day",
+      "params": { "site": "acme", "from": "2026-03-01 00:00:00", "to": "2026-03-03 00:00:00" },
+      "rows": [
+        { "day": "2026-03-01", "views": 8, "custom_events": 1, "visitors": 4 },
+        { "day": "2026-03-02", "views": 2, "custom_events": 2, "visitors": 2 }
+      ],
+      "note": "the same numbers as the totals of each day"
+    },
+    {
       "name": "top pages",
       "query": "top_pages",
       "params": { "site": "acme", "from": "2026-03-01 00:00:00", "to": "2026-03-03 00:00:00", "limit": 10 },

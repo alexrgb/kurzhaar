@@ -4,10 +4,12 @@ use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
 use http_body_util::BodyExt;
+use kurzhaar_public_api::config::{ClickHouse, Secret};
 use kurzhaar_public_api::keys::{KeyRecord, KeyStore, Site, MAX_AGE_MS};
 use kurzhaar_public_api::limits::{
     Concurrency, CONCURRENT_REQUESTS, FAILURES_PER_MINUTE, REQUESTS_PER_MINUTE,
 };
+use kurzhaar_public_api::queries::Queries;
 use kurzhaar_public_api::{router, AppState};
 use serde_json::{json, Value};
 use std::net::SocketAddr;
@@ -43,6 +45,16 @@ fn site(id: &str) -> Site {
     }
 }
 
+/// Statistics are tested in `stats.rs`; nothing here reaches ClickHouse.
+fn no_clickhouse() -> Queries {
+    Queries::new(&ClickHouse {
+        url: Secret::new("http://127.0.0.1:1"),
+        user: None,
+        password: None,
+        database: "none".into(),
+    })
+}
+
 struct Rig {
     state: Arc<AppState>,
     now: Arc<AtomicU64>,
@@ -72,6 +84,7 @@ impl Rig {
         let clock = Arc::clone(&now);
         let state = Arc::new(AppState::new(
             keys,
+            no_clickhouse(),
             Vec::new(),
             Arc::new(move || clock.load(Ordering::Relaxed)),
         ));
@@ -236,6 +249,7 @@ async fn an_old_copy_of_the_keys_is_not_trusted() {
 async fn nothing_loaded_is_unavailable() {
     let state = Arc::new(AppState::new(
         Arc::new(KeyStore::new()),
+        no_clickhouse(),
         Vec::new(),
         Arc::new(|| NOW),
     ));

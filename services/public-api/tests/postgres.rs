@@ -220,6 +220,8 @@ fn nothing_sent_to_postgres_writes() {
 fn the_connection_string_is_hidden() {
     let config = Config::load(|k| match k {
         "KURZHAAR_PUBLIC_API_POSTGRES_URL" => Some("postgres://u:hunter2@db/kurzhaar".into()),
+        "KURZHAAR_PUBLIC_API_CLICKHOUSE_URL" => Some("http://ch:8123".into()),
+        "KURZHAAR_PUBLIC_API_CLICKHOUSE_PASSWORD" => Some("hunter2".into()),
         _ => None,
     })
     .unwrap();

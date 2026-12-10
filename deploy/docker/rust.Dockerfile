@@ -8,6 +8,8 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY services ./services
+# The public API builds the shared query templates into its binary (ADR-12D0).
+COPY schema/templates ./schema/templates
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked -p "${PACKAGE}" \

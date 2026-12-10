@@ -2,10 +2,13 @@
 //! The public API (ADR-12D0): read-only, authenticated with API keys.
 
 pub mod config;
+pub mod dates;
 pub mod error;
 pub mod keys;
 pub mod limits;
 pub mod postgres;
+pub mod queries;
+mod stats;
 
 use crate::error::ApiError;
 use crate::keys::{KeyRecord, KeyStore, Refused, Site};
@@ -40,6 +43,7 @@ pub fn system_clock() -> Clock {
 pub struct AppState {
     pub keys: Arc<KeyStore>,
     pub clock: Clock,
+    pub queries: queries::Queries,
     trusted: Vec<IpNet>,
     requests: Buckets<String>,
     concurrency: Concurrency,
@@ -48,8 +52,14 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(keys: Arc<KeyStore>, trusted: Vec<IpNet>, clock: Clock) -> AppState {
+    pub fn new(
+        keys: Arc<KeyStore>,
+        queries: queries::Queries,
+        trusted: Vec<IpNet>,
+        clock: Clock,
+    ) -> AppState {
         AppState {
+            queries,
             keys,
             clock,
             trusted,
@@ -166,6 +176,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/readyz", get(ready))
         .route("/v1/key", get(key_status))
         .route("/v1/sites", get(sites))
+        .merge(stats::routes())
         .fallback(|| async { ApiError::NotFound })
         .method_not_allowed_fallback(|| async { ApiError::MethodNotAllowed })
         .with_state(state)
