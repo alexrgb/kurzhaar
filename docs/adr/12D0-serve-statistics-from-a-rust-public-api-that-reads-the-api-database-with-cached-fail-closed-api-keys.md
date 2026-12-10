@@ -1,7 +1,7 @@
 ---
 id: ADR-12D0
 type: adr
-status: proposed
+status: accepted
 links:
   refines:
     - ADR-0GM5
