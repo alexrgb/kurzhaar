@@ -8,5 +8,5 @@ members = [
 [workspace.package]
 edition = "2021"
 license = "MIT"
-version = "0.1.0-rc.2"
+version = "0.1.0"
 publish = false
