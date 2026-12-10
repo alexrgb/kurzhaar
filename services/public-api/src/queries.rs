@@ -57,7 +57,7 @@ pub struct DayPoint {
 
 macro_rules! view_row {
     ($type:ident, $column:ident) => {
-        #[derive(Debug, Row, Serialize, Deserialize)]
+        #[derive(Debug, Row, Serialize, Deserialize, utoipa::ToSchema)]
         pub struct $type {
             pub $column: String,
             pub views: u64,
@@ -69,7 +69,7 @@ view_row!(PageRow, path);
 view_row!(ReferrerRow, referrer);
 view_row!(CountryRow, country);
 
-#[derive(Debug, Row, Serialize, Deserialize)]
+#[derive(Debug, Row, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct VisitPageRow {
     pub path: String,
     pub visits: u64,

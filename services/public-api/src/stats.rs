@@ -101,9 +101,10 @@ impl From<Failed> for ApiError {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
-struct Summary {
+pub(crate) struct Summary {
+    /// Distinct daily visitors: a returning person counts once per day.
     visitors: u64,
     views: u64,
     custom_events: u64,
@@ -113,7 +114,28 @@ struct Summary {
     avg_visit_duration_ms: u64,
 }
 
-async fn summary(
+/// Totals of a site: visitors, views, visits, bounce rate and visit duration.
+#[utoipa::path(
+    get,
+    path = "/v1/sites/{site}/stats/summary",
+    tag = "statistics",
+    params(
+        ("site" = String, Path, description = "Site id"),
+        ("from" = String, Query, description = "First day, YYYY-MM-DD, UTC"),
+        ("to" = String, Query, description = "Last day, included, YYYY-MM-DD, UTC; at most 400 days"),
+    ),
+    responses(
+        (status = 200, body = Summary),
+        (status = 400, body = crate::error::Body, description = "A parameter is missing or wrong"),
+        (status = 401, body = crate::error::Body, description = "No valid key"),
+        (status = 403, body = crate::error::Body, description = "The key may not read this site"),
+        (status = 404, body = crate::error::Body, description = "No such site"),
+        (status = 429, body = crate::error::Body, description = "Too many requests"),
+        (status = 502, body = crate::error::Body, description = "The statistics could not be read"),
+        (status = 503, body = crate::error::Body, description = "Keys cannot be checked right now"),
+    )
+)]
+pub(crate) async fn summary(
     State(state): State<Arc<AppState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
@@ -141,9 +163,9 @@ async fn summary(
     }))
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
-struct Point {
+pub(crate) struct Point {
     /// `YYYY-MM-DD`, or `YYYY-MM-DDTHH:00:00Z` in an hourly series.
     time: String,
     views: u64,
@@ -151,14 +173,37 @@ struct Point {
     custom_events: u64,
 }
 
-#[derive(Serialize)]
-struct Series {
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct Series {
+    /// `day` or `hour`.
+    #[schema(value_type = String)]
     interval: &'static str,
     points: Vec<Point>,
 }
 
-/// Every hour or day of the range has a point; one without events is all zeros.
-async fn timeseries(
+/// Views, visitors and custom events per day or hour. Every day or hour of the range has a point.
+#[utoipa::path(
+    get,
+    path = "/v1/sites/{site}/stats/timeseries",
+    tag = "statistics",
+    params(
+        ("site" = String, Path, description = "Site id"),
+        ("from" = String, Query, description = "First day, YYYY-MM-DD, UTC"),
+        ("to" = String, Query, description = "Last day, included, YYYY-MM-DD, UTC; at most 400 days"),
+        ("interval" = Option<String>, Query, description = "`day` (default) or `hour`; an hourly series covers at most 31 days"),
+    ),
+    responses(
+        (status = 200, body = Series),
+        (status = 400, body = crate::error::Body, description = "A parameter is missing or wrong"),
+        (status = 401, body = crate::error::Body, description = "No valid key"),
+        (status = 403, body = crate::error::Body, description = "The key may not read this site"),
+        (status = 404, body = crate::error::Body, description = "No such site"),
+        (status = 429, body = crate::error::Body, description = "Too many requests"),
+        (status = 502, body = crate::error::Body, description = "The statistics could not be read"),
+        (status = 503, body = crate::error::Body, description = "Keys cannot be checked right now"),
+    )
+)]
+pub(crate) async fn timeseries(
     State(state): State<Arc<AppState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
@@ -233,34 +278,195 @@ async fn timeseries(
     }
 }
 
-#[derive(Serialize)]
-struct Rows<T> {
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct Rows<T> {
     rows: Vec<T>,
 }
 
-macro_rules! top_list {
-    ($name:ident, $query:ident, $row:ty) => {
-        async fn $name(
-            State(state): State<Arc<AppState>>,
-            ConnectInfo(peer): ConnectInfo<SocketAddr>,
-            headers: HeaderMap,
-            Path(site): Path<String>,
-            parameters: Parameters,
-        ) -> Result<Json<Rows<$row>>, ApiError> {
-            let request = Allowed::new(&state, peer, &headers, site, parameters)?;
-            let rows = state
-                .queries
-                .$query(request.range()?, request.limit()?)
-                .await?;
-            Ok(Json(Rows { rows }))
-        }
-    };
+/// Top pages by views.
+#[utoipa::path(
+    get,
+    path = "/v1/sites/{site}/stats/pages",
+    tag = "statistics",
+    params(
+        ("site" = String, Path, description = "Site id"),
+        ("from" = String, Query, description = "First day, YYYY-MM-DD, UTC"),
+        ("to" = String, Query, description = "Last day, included, YYYY-MM-DD, UTC; at most 400 days"),
+        ("limit" = Option<u32>, Query, description = "Rows to return, 1 to 1000; 10 by default"),
+    ),
+    responses(
+        (status = 200, body = Rows<crate::queries::PageRow>),
+        (status = 400, body = crate::error::Body, description = "A parameter is missing or wrong"),
+        (status = 401, body = crate::error::Body, description = "No valid key"),
+        (status = 403, body = crate::error::Body, description = "The key may not read this site"),
+        (status = 404, body = crate::error::Body, description = "No such site"),
+        (status = 429, body = crate::error::Body, description = "Too many requests"),
+        (status = 502, body = crate::error::Body, description = "The statistics could not be read"),
+        (status = 503, body = crate::error::Body, description = "Keys cannot be checked right now"),
+    )
+)]
+pub(crate) async fn pages(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(site): Path<String>,
+    parameters: Parameters,
+) -> Result<Json<Rows<crate::queries::PageRow>>, ApiError> {
+    let request = Allowed::new(&state, peer, &headers, site, parameters)?;
+    let rows = state
+        .queries
+        .pages(request.range()?, request.limit()?)
+        .await?;
+    Ok(Json(Rows { rows }))
 }
-top_list!(pages, pages, crate::queries::PageRow);
-top_list!(entry_pages, entry_pages, crate::queries::VisitPageRow);
-top_list!(exit_pages, exit_pages, crate::queries::VisitPageRow);
-top_list!(referrers, referrers, crate::queries::ReferrerRow);
-top_list!(countries, countries, crate::queries::CountryRow);
+
+/// Top entry pages: the first page of a visit.
+#[utoipa::path(
+    get,
+    path = "/v1/sites/{site}/stats/entry-pages",
+    tag = "statistics",
+    params(
+        ("site" = String, Path, description = "Site id"),
+        ("from" = String, Query, description = "First day, YYYY-MM-DD, UTC"),
+        ("to" = String, Query, description = "Last day, included, YYYY-MM-DD, UTC; at most 400 days"),
+        ("limit" = Option<u32>, Query, description = "Rows to return, 1 to 1000; 10 by default"),
+    ),
+    responses(
+        (status = 200, body = Rows<crate::queries::VisitPageRow>),
+        (status = 400, body = crate::error::Body, description = "A parameter is missing or wrong"),
+        (status = 401, body = crate::error::Body, description = "No valid key"),
+        (status = 403, body = crate::error::Body, description = "The key may not read this site"),
+        (status = 404, body = crate::error::Body, description = "No such site"),
+        (status = 429, body = crate::error::Body, description = "Too many requests"),
+        (status = 502, body = crate::error::Body, description = "The statistics could not be read"),
+        (status = 503, body = crate::error::Body, description = "Keys cannot be checked right now"),
+    )
+)]
+pub(crate) async fn entry_pages(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(site): Path<String>,
+    parameters: Parameters,
+) -> Result<Json<Rows<crate::queries::VisitPageRow>>, ApiError> {
+    let request = Allowed::new(&state, peer, &headers, site, parameters)?;
+    let rows = state
+        .queries
+        .entry_pages(request.range()?, request.limit()?)
+        .await?;
+    Ok(Json(Rows { rows }))
+}
+
+/// Top exit pages: the last page of a visit.
+#[utoipa::path(
+    get,
+    path = "/v1/sites/{site}/stats/exit-pages",
+    tag = "statistics",
+    params(
+        ("site" = String, Path, description = "Site id"),
+        ("from" = String, Query, description = "First day, YYYY-MM-DD, UTC"),
+        ("to" = String, Query, description = "Last day, included, YYYY-MM-DD, UTC; at most 400 days"),
+        ("limit" = Option<u32>, Query, description = "Rows to return, 1 to 1000; 10 by default"),
+    ),
+    responses(
+        (status = 200, body = Rows<crate::queries::VisitPageRow>),
+        (status = 400, body = crate::error::Body, description = "A parameter is missing or wrong"),
+        (status = 401, body = crate::error::Body, description = "No valid key"),
+        (status = 403, body = crate::error::Body, description = "The key may not read this site"),
+        (status = 404, body = crate::error::Body, description = "No such site"),
+        (status = 429, body = crate::error::Body, description = "Too many requests"),
+        (status = 502, body = crate::error::Body, description = "The statistics could not be read"),
+        (status = 503, body = crate::error::Body, description = "Keys cannot be checked right now"),
+    )
+)]
+pub(crate) async fn exit_pages(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(site): Path<String>,
+    parameters: Parameters,
+) -> Result<Json<Rows<crate::queries::VisitPageRow>>, ApiError> {
+    let request = Allowed::new(&state, peer, &headers, site, parameters)?;
+    let rows = state
+        .queries
+        .exit_pages(request.range()?, request.limit()?)
+        .await?;
+    Ok(Json(Rows { rows }))
+}
+
+/// Top external referrers by views.
+#[utoipa::path(
+    get,
+    path = "/v1/sites/{site}/stats/referrers",
+    tag = "statistics",
+    params(
+        ("site" = String, Path, description = "Site id"),
+        ("from" = String, Query, description = "First day, YYYY-MM-DD, UTC"),
+        ("to" = String, Query, description = "Last day, included, YYYY-MM-DD, UTC; at most 400 days"),
+        ("limit" = Option<u32>, Query, description = "Rows to return, 1 to 1000; 10 by default"),
+    ),
+    responses(
+        (status = 200, body = Rows<crate::queries::ReferrerRow>),
+        (status = 400, body = crate::error::Body, description = "A parameter is missing or wrong"),
+        (status = 401, body = crate::error::Body, description = "No valid key"),
+        (status = 403, body = crate::error::Body, description = "The key may not read this site"),
+        (status = 404, body = crate::error::Body, description = "No such site"),
+        (status = 429, body = crate::error::Body, description = "Too many requests"),
+        (status = 502, body = crate::error::Body, description = "The statistics could not be read"),
+        (status = 503, body = crate::error::Body, description = "Keys cannot be checked right now"),
+    )
+)]
+pub(crate) async fn referrers(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(site): Path<String>,
+    parameters: Parameters,
+) -> Result<Json<Rows<crate::queries::ReferrerRow>>, ApiError> {
+    let request = Allowed::new(&state, peer, &headers, site, parameters)?;
+    let rows = state
+        .queries
+        .referrers(request.range()?, request.limit()?)
+        .await?;
+    Ok(Json(Rows { rows }))
+}
+
+/// Top countries by views.
+#[utoipa::path(
+    get,
+    path = "/v1/sites/{site}/stats/countries",
+    tag = "statistics",
+    params(
+        ("site" = String, Path, description = "Site id"),
+        ("from" = String, Query, description = "First day, YYYY-MM-DD, UTC"),
+        ("to" = String, Query, description = "Last day, included, YYYY-MM-DD, UTC; at most 400 days"),
+        ("limit" = Option<u32>, Query, description = "Rows to return, 1 to 1000; 10 by default"),
+    ),
+    responses(
+        (status = 200, body = Rows<crate::queries::CountryRow>),
+        (status = 400, body = crate::error::Body, description = "A parameter is missing or wrong"),
+        (status = 401, body = crate::error::Body, description = "No valid key"),
+        (status = 403, body = crate::error::Body, description = "The key may not read this site"),
+        (status = 404, body = crate::error::Body, description = "No such site"),
+        (status = 429, body = crate::error::Body, description = "Too many requests"),
+        (status = 502, body = crate::error::Body, description = "The statistics could not be read"),
+        (status = 503, body = crate::error::Body, description = "Keys cannot be checked right now"),
+    )
+)]
+pub(crate) async fn countries(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(site): Path<String>,
+    parameters: Parameters,
+) -> Result<Json<Rows<crate::queries::CountryRow>>, ApiError> {
+    let request = Allowed::new(&state, peer, &headers, site, parameters)?;
+    let rows = state
+        .queries
+        .countries(request.range()?, request.limit()?)
+        .await?;
+    Ok(Json(Rows { rows }))
+}
 
 pub(crate) fn routes() -> Router<Arc<AppState>> {
     Router::new()

@@ -13,11 +13,13 @@ A release candidate (`platform@0.2.0-rc.1`, with `0.2.0-rc.1` in `Cargo.toml`) u
 
 ### Added
 
-- Public API (ADR-12D0): the `public-api` service checks API keys, lists sites (`GET /v1/key`, `GET /v1/sites`) and serves the statistics of a site under `/v1/sites/{site}/stats`: summary, hourly or daily series, top pages, entry and exit pages, referrers and countries. Dates are UTC. It is not yet part of compose or the published images.
+- Public API (ADR-12D0): the `public-api` service checks API keys, lists sites (`GET /v1/key`, `GET /v1/sites`) and serves the statistics of a site under `/v1/sites/{site}/stats`: summary, hourly or daily series, top pages, entry and exit pages, referrers and countries. Dates are UTC. It is described in `contracts/openapi/public-api.json`, published as the image `kurzhaar-public-api` and started by compose on port 8081.
 
 ### Operator action
 
 - Run the admin image's `migrate`: migration `0002_service_sites.sql` adds the view `service_sites`.
+- Compose: set `POSTGRES_API_PASSWORD` and `CLICKHOUSE_API_PASSWORD` in `.env`; port 8081 must be free (`PUBLIC_API_PORT`).
+- Without compose, to run the public API: create a Postgres login in `kurzhaar_service_reader` and a ClickHouse user with `SELECT` on the API database only.
 
 ## 0.1.0 - 2026-12-10
 

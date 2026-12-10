@@ -31,6 +31,7 @@ tokio-postgres = "0.7"
 tokio-postgres-rustls = "0.14.0"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter", "json"] }
+utoipa = "5"
 
 [dev-dependencies]
 http-body-util = "0.1"

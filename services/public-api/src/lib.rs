@@ -6,9 +6,10 @@ pub mod dates;
 pub mod error;
 pub mod keys;
 pub mod limits;
+pub mod openapi;
 pub mod postgres;
 pub mod queries;
-mod stats;
+pub(crate) mod stats;
 
 use crate::error::ApiError;
 use crate::keys::{KeyRecord, KeyStore, Refused, Site};
@@ -115,9 +116,11 @@ impl AppState {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
-struct KeyStatus {
+pub(crate) struct KeyStatus {
+    /// Always `active`: any other key gets 401.
+    #[schema(value_type = String, example = "active")]
     status: &'static str,
     prefix: String,
     scopes: Vec<String>,
@@ -126,7 +129,19 @@ struct KeyStatus {
     expires_at: Option<String>,
 }
 
-async fn key_status(
+/// Reports the key used: status, scopes, sites and expiry.
+#[utoipa::path(
+    get,
+    path = "/v1/key",
+    tag = "key",
+    responses(
+        (status = 200, body = KeyStatus),
+        (status = 401, body = crate::error::Body, description = "No valid key"),
+        (status = 429, body = crate::error::Body, description = "Too many requests"),
+        (status = 503, body = crate::error::Body, description = "Keys cannot be checked right now"),
+    )
+)]
+pub(crate) async fn key_status(
     State(state): State<Arc<AppState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
@@ -141,12 +156,25 @@ async fn key_status(
     }))
 }
 
-#[derive(Serialize)]
-struct Sites {
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct Sites {
     sites: Vec<Site>,
 }
 
-async fn sites(
+/// Lists the sites the key may read. Needs `read:stats`.
+#[utoipa::path(
+    get,
+    path = "/v1/sites",
+    tag = "sites",
+    responses(
+        (status = 200, body = Sites),
+        (status = 401, body = crate::error::Body, description = "No valid key"),
+        (status = 403, body = crate::error::Body, description = "The key has no read:stats scope"),
+        (status = 429, body = crate::error::Body, description = "Too many requests"),
+        (status = 503, body = crate::error::Body, description = "Keys cannot be checked right now"),
+    )
+)]
+pub(crate) async fn sites(
     State(state): State<Arc<AppState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,

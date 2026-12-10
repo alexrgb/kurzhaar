@@ -38,5 +38,13 @@
     "build_args": {},
     "smoke": ["openapi"],
     "prints_version": false
+  },
+  {
+    "name": "kurzhaar-public-api",
+    "title": "Kurzhaar public API",
+    "dockerfile": "deploy/docker/rust.Dockerfile",
+    "build_args": { "PACKAGE": "kurzhaar-public-api", "BIN": "public-api" },
+    "smoke": ["--version"],
+    "prints_version": true
   }
 ]

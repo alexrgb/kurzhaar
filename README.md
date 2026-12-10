@@ -9,7 +9,7 @@ Light, privacy-first, self-hosted web and product analytics. MIT licensed.
 | Path | Contents |
 |---|---|
 | `apps/admin/{api,web}`, `apps/dashboard/{api,web}` | NestJS and Next.js applications (placeholders) |
-| `services/` | Rust binaries: collector, consumer, public-api, mcp, stream (stubs) |
+| `services/` | Rust binaries: collector, consumer, public-api; mcp and stream are stubs |
 | `crates/` | Shared Rust libraries; `protocol` already decodes wire format v1 |
 | `packages/` | `tracker` (browser tracker prototype), `protocol` (reference decoder) |
 | `sdks/` | React, Node, React Native, Flutter, iOS, Android (placeholders) |

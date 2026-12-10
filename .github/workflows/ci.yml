@@ -191,7 +191,7 @@ jobs:
           cp .env.example .env
           # One build at a time: parallel Rust builds share the cargo registry cache mount
           # and can collide while unpacking crates.
-          for s in collector consumer-raw admin schema-minimal; do
+          for s in collector consumer-raw admin schema-minimal public-api; do
             COMPOSE_PROFILES=minimal docker compose build "$s"
           done
           COMPOSE_PROFILES=minimal docker compose up -d --wait
