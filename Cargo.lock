@@ -1590,10 +1590,12 @@ version = "0.1.0"
 dependencies = [
  "arc-swap",
  "axum",
+ "clickhouse",
  "futures-util",
  "http-body-util",
  "ipnet",
  "kurzhaar-auth",
+ "kurzhaar-clickhouse",
  "kurzhaar-core",
  "rustls",
  "rustls-native-certs",

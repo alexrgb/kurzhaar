@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 arc-swap = "1"
 axum = "0.8"
+clickhouse = { version = "0.15.3", default-features = false, features = ["rustls-tls-ring", "rustls-tls-native-roots"] }
 futures-util = "0.3"
 ipnet = "2"
 kurzhaar-auth = { path = "../../crates/auth" }
@@ -33,4 +34,5 @@ tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter", "json"]
 
 [dev-dependencies]
 http-body-util = "0.1"
+kurzhaar-clickhouse = { path = "../../crates/clickhouse" }
 tower = { version = "0.5", features = ["util"] }

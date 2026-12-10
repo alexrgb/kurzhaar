@@ -13,7 +13,7 @@ A release candidate (`platform@0.2.0-rc.1`, with `0.2.0-rc.1` in `Cargo.toml`) u
 
 ### Added
 
-- Public API, first part (ADR-12D0): the `public-api` service checks API keys and answers `GET /v1/key` and `GET /v1/sites`. It is not yet part of compose or the published images, and it has no statistics yet.
+- Public API (ADR-12D0): the `public-api` service checks API keys, lists sites (`GET /v1/key`, `GET /v1/sites`) and serves the statistics of a site under `/v1/sites/{site}/stats`: summary, hourly or daily series, top pages, entry and exit pages, referrers and countries. Dates are UTC. It is not yet part of compose or the published images.
 
 ### Operator action
 

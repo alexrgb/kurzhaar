@@ -35,6 +35,16 @@ pub struct Config {
     pub postgres_tls: bool,
     /// Proxy ranges whose `X-Forwarded-For` is believed.
     pub trusted_proxies: Vec<IpNet>,
+    pub clickhouse: ClickHouse,
+}
+
+/// The API database, read with an account that can only select from it.
+#[derive(Debug, Clone)]
+pub struct ClickHouse {
+    pub url: Secret,
+    pub user: Option<String>,
+    pub password: Option<Secret>,
+    pub database: String,
 }
 
 impl Config {
@@ -63,7 +73,26 @@ impl Config {
                     .map_err(|_| format!("{PREFIX}TRUSTED_PROXIES: {p} is not an address range"))
             })
             .collect::<Result<_, _>>()?;
+        let url =
+            get("CLICKHOUSE_URL").ok_or_else(|| format!("{PREFIX}CLICKHOUSE_URL is required"))?;
+        let database = get("CLICKHOUSE_DATABASE").unwrap_or_else(|| "kurzhaar_api".into());
+        // The name is written into the queries, so it must be a plain identifier.
+        if !database
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return Err(format!(
+                "{PREFIX}CLICKHOUSE_DATABASE is not a database name"
+            ));
+        }
+        let clickhouse = ClickHouse {
+            url: Secret::new(url),
+            user: get("CLICKHOUSE_USER"),
+            password: get("CLICKHOUSE_PASSWORD").map(Secret::new),
+            database,
+        };
         Ok(Config {
+            clickhouse,
             listen,
             postgres_url,
             postgres_tls,

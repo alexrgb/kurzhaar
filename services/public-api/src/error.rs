@@ -8,11 +8,16 @@ use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApiError {
+    /// The message says which parameter is wrong; it never repeats what was sent.
+    BadRequest(&'static str),
+    QueryFailed,
     Unauthorized,
     Forbidden,
     NotFound,
     MethodNotAllowed,
-    TooManyRequests { retry_after: u64 },
+    TooManyRequests {
+        retry_after: u64,
+    },
     Unavailable,
 }
 
@@ -25,6 +30,12 @@ struct Body {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, code, message) = match self {
+            ApiError::BadRequest(message) => (StatusCode::BAD_REQUEST, "bad_request", message),
+            ApiError::QueryFailed => (
+                StatusCode::BAD_GATEWAY,
+                "query_failed",
+                "the statistics could not be read, try again later",
+            ),
             ApiError::Unauthorized => (
                 StatusCode::UNAUTHORIZED,
                 "unauthorized",

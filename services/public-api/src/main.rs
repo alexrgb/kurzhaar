@@ -1,5 +1,6 @@
 use kurzhaar_public_api::config::Config;
 use kurzhaar_public_api::keys::KeyStore;
+use kurzhaar_public_api::queries::Queries;
 use kurzhaar_public_api::{postgres, router, system_clock, AppState};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -39,7 +40,12 @@ async fn main() {
     if let Err(e) = postgres::start(settings, Arc::clone(&keys), Arc::clone(&clock)).await {
         fail(&e);
     }
-    let state = Arc::new(AppState::new(keys, config.trusted_proxies.clone(), clock));
+    let state = Arc::new(AppState::new(
+        keys,
+        Queries::new(&config.clickhouse),
+        config.trusted_proxies.clone(),
+        clock,
+    ));
     let listener = match tokio::net::TcpListener::bind(config.listen).await {
         Ok(l) => l,
         Err(e) => fail(&format!("cannot listen on {}: {e}", config.listen)),
