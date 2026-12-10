@@ -128,6 +128,16 @@ links:
     - REQ-ADMIN-KB5M
     - REQ-ADMIN-1D0D
     - REQ-ADMIN-Y9T1
+    - REQ-API-QKF2
+    - REQ-API-GWXX
+    - REQ-API-G0T1
+    - REQ-API-M0SM
+    - REQ-API-AG5D
+    - REQ-API-RQEX
+    - REQ-API-2FME
+    - REQ-API-YKTC
+    - REQ-API-A46S
+    - REQ-API-Q6JR
 ---
 # TP-EZF5: Kurzhaar master test plan
 
@@ -163,6 +173,7 @@ Every requirement scenario must be verified by at least one automated test that 
 - Admin jobs: the salt jobs with a controlled clock against a real Postgres: an empty table, an existing salt, two runners at once, the cleanup ten minutes after a day, and a run while Postgres is down (REQ-ADMIN-2F2V, REQ-PRIVACY-E4TN).
 - Admin API: the NestJS service over HTTP against a real Postgres: sites and site keys, API keys with the shared vectors in `contracts/api-keys` (also run by `crates/auth`), sign-in, refresh rotation and reuse, CSRF, rate limits, every role against every endpoint, the last owner, the bootstrap command, audit entries in the same transaction and refused updates of the audit log, a scan of logs and responses for secrets, and the generated OpenAPI document against the committed one (REQ-ADMIN-A5AQ, REQ-ADMIN-X930, REQ-ADMIN-NP2N, REQ-ADMIN-ZSQR, REQ-ADMIN-PFAE, REQ-ADMIN-AQKQ, REQ-ADMIN-0FJJ, REQ-ADMIN-8YFB, REQ-ADMIN-KB5M, REQ-ADMIN-1D0D, REQ-AUTH-SBHM, REQ-AUTH-B798, REQ-AUTH-ZDDT).
 - Admin in compose: the `minimal` profile from an empty volume up to a site created through the API and a batch accepted by the collector (REQ-ADMIN-Y9T1).
+- Public API: the `public-api` service over HTTP against a real ClickHouse and a real Postgres 17: the golden datasets (basic and visits) read through every statistics endpoint; date ranges, limits and injection attempts; the sites list and deleted sites; keys that are missing, unknown, revoked, expired, without the scope or for another site, and the shared vectors in `contracts/api-keys`; revocation by notification and by polling; a Postgres outage shorter and longer than 60 seconds with a controlled clock; rate and concurrency limits; read-only accounts; a scan of logs and answers for secrets; and the generated OpenAPI document against the committed one (REQ-API-QKF2, REQ-API-GWXX, REQ-API-G0T1, REQ-API-M0SM, REQ-API-AG5D, REQ-API-RQEX, REQ-API-2FME, REQ-API-YKTC, REQ-API-A46S, REQ-AUTH-B798, REQ-AUTH-TNJR, REQ-AUTH-BS03, REQ-AUTH-3FX4, REQ-AUTH-74ZF, REQ-AUTH-M491). The compose smoke test ends by reading the collected view back, and the release checks include the new image (REQ-API-Q6JR). Planned with ADR-12D0.
 - Integration: collector, queue, consumers and ClickHouse in Docker, including redelivery and queue outage cases, for each supported queue.
 - Language: `pnpm typecheck` runs strict TypeScript checks in every package, and a CI step fails when a `.js`, `.mjs`, `.cjs` or `.jsx` source file is tracked (REQ-TRACKER-2D61).
 - Contract: each service is checked against its OpenAPI document.
