@@ -11,6 +11,14 @@ A release candidate (`platform@0.2.0-rc.1`, with `0.2.0-rc.1` in `Cargo.toml`) u
 
 ## Unreleased
 
+### Added
+
+- Public API, first part (ADR-12D0): the `public-api` service checks API keys and answers `GET /v1/key` and `GET /v1/sites`. It is not yet part of compose or the published images, and it has no statistics yet.
+
+### Operator action
+
+- Run the admin image's `migrate`: migration `0002_service_sites.sql` adds the view `service_sites`.
+
 ## 0.1.0 - 2026-12-10
 
 The first platform release: the collector, the consumer, the schema migration tool, the deletion command and the admin backend, run with the compose stack in `deploy/`.

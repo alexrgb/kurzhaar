@@ -265,6 +265,7 @@ Append-only for the service role.
 | `collector_salts` | `day` | date | UTC day; the current and the next day only |
 | `collector_salts` | `salt` | bytea, 32 bytes | Salt of that day |
 | `service_api_keys` | `prefix`, `hash`, `scopes`, `site_ids`, `expires_at`, `revoked_at` | as in `api_keys` | Every API key, revoked ones included |
+| `service_sites` | `id`, `name`, `timezone` | as in `sites` | Every site that is not deleted (ADR-12D0) |
 
 ### Roles
 
@@ -274,7 +275,7 @@ Created by the migrations as `NOLOGIN` group roles; login roles are made members
 | --- | --- |
 | `kurzhaar_admin_app` | Read and write the admin tables, insert into and read `audit_log`, `MAINTAIN` on `session_salts`; no DDL |
 | `kurzhaar_collector` | `SELECT` on `collector_site_keys` and `collector_salts` |
-| `kurzhaar_service_reader` | `SELECT` on `service_api_keys` |
+| `kurzhaar_service_reader` | `SELECT` on `service_api_keys` and `service_sites` |
 
 ### Notification channels
 

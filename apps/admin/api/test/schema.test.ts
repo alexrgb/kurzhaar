@@ -73,6 +73,20 @@ test('service_api_keys shows revoked keys and no full key', { skip }, () =>
     assert.ok(rows[0].revoked_at instanceof Date);
   }));
 
+// verifies: REQ-API-M0SM.S2 (the view lists every site that is not deleted)
+test('service_sites lists every site that is not deleted, for the service reader', { skip }, () =>
+  withDb(async (db) => {
+    await site(db.admin, 'live', 'key_live_1');
+    await site(db.admin, 'off', 'key_off_1', 'UPDATE sites SET enabled = false WHERE id = $1');
+    await site(db.admin, 'gone', 'key_gone_1', 'UPDATE sites SET deleted_at = now() WHERE id = $1');
+    const reader = await db.login('kurzhaar_service_reader');
+    const { rows, fields } = await reader.query('SELECT * FROM service_sites ORDER BY id');
+    assert.deepEqual(fields.map((f) => f.name), ['id', 'name', 'timezone']);
+    assert.deepEqual(rows.map((r) => r.id), ['live', 'off']);
+    const collector = await db.login('kurzhaar_collector');
+    await assert.rejects(collector.query('SELECT * FROM service_sites'), /permission denied/);
+  }));
+
 // verifies: REQ-ADMIN-7GC4.S4
 test('the reader roles read their views and nothing else', { skip }, () =>
   withDb(async (db) => {

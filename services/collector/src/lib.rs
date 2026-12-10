@@ -1,6 +1,6 @@
 //! The collector: accepts tracker batches, checks them and writes them to the queue (ADR-K8N9).
 
-pub mod clientip;
+pub use kurzhaar_core::clientip;
 pub mod config;
 pub mod country;
 pub mod envelope;
