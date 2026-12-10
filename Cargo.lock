@@ -1543,6 +1543,7 @@ dependencies = [
 name = "kurzhaar-core"
 version = "0.1.0"
 dependencies = [
+ "ipnet",
  "serde",
  "serde_json",
  "uaparser",
@@ -1586,6 +1587,25 @@ dependencies = [
 [[package]]
 name = "kurzhaar-public-api"
 version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "axum",
+ "futures-util",
+ "http-body-util",
+ "ipnet",
+ "kurzhaar-auth",
+ "kurzhaar-core",
+ "rustls",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+ "tokio-postgres-rustls",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+]
 
 [[package]]
 name = "kurzhaar-queue"
