@@ -9,7 +9,9 @@ A pull request that changes behaviour adds its line under **Unreleased**. The re
 
 A release candidate (`platform@0.2.0-rc.1`, with `0.2.0-rc.1` in `Cargo.toml`) uses the section of its final version. While candidates are out the heading is `## 0.1.0 (release candidate)` and fixes add their lines there; the final release replaces it with the date.
 
-## Unreleased
+## 0.2.0 (release candidate)
+
+The public API: read the statistics of your sites from scripts and integrations with an API key.
 
 ### Added
 
@@ -20,6 +22,19 @@ A release candidate (`platform@0.2.0-rc.1`, with `0.2.0-rc.1` in `Cargo.toml`) u
 - Run the admin image's `migrate`: migration `0002_service_sites.sql` adds the view `service_sites`.
 - Compose: set `POSTGRES_API_PASSWORD` and `CLICKHOUSE_API_PASSWORD` in `.env`; port 8081 must be free (`PUBLIC_API_PORT`).
 - Without compose, to run the public API: create a Postgres login in `kurzhaar_service_reader` and a ClickHouse user with `SELECT` on the API database only.
+
+### Compatibility
+
+| Contract | Version |
+| --- | --- |
+| Wire format accepted by the collector | v1, revisions 1.0 to 1.4 |
+| Queue envelope written by the collector | 1 |
+| Queue envelope read by the consumer | 1 |
+| ClickHouse schema | the SQL templates of this release, applied by the schema image's `migrate` (tables unchanged since 0.1.0) |
+| Postgres schema | the migrations of this release, applied by the admin image's `migrate` (adds `0002_service_sites.sql`) |
+| HTTP API | `/v1` (collector), `/admin/v1` (admin backend), `/v1` (public API, new) |
+
+Upgrade order: schema, consumer, admin backend (`migrate`, then `serve`), collector, then the public API.
 
 ## 0.1.0 - 2026-12-10
 
