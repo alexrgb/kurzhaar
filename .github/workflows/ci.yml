@@ -20,7 +20,7 @@ jobs:
     name: Specs (oxispec check)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # `oxispec ci` compares with the branch point on main.
           fetch-depth: 0
@@ -64,7 +64,7 @@ jobs:
     env:
       KURZHAAR_TEST_POSTGRES_URL: postgres://postgres:pw@127.0.0.1:5432/postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -147,7 +147,7 @@ jobs:
       KURZHAAR_TEST_REDIS_URL: redis://127.0.0.1:6379
       KURZHAAR_TEST_CLICKHOUSE_URL: http://127.0.0.1:8123
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -160,14 +160,14 @@ jobs:
     name: Swift (build)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: swift build
 
   compose:
     name: Compose (config validation)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Validate every profile
         working-directory: deploy/compose
         run: |
@@ -181,7 +181,7 @@ jobs:
     name: Compose (minimal stack smoke)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -209,7 +209,7 @@ jobs:
     name: Images (build and smoke)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -253,7 +253,7 @@ jobs:
     env:
       CLICKHOUSE_URL: http://127.0.0.1:8123
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
