@@ -1464,7 +1464,7 @@ dependencies = [
 
 [[package]]
 name = "kurzhaar-auth"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
@@ -1472,7 +1472,7 @@ dependencies = [
 
 [[package]]
 name = "kurzhaar-clickhouse"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "clickhouse",
  "serde",
@@ -1482,7 +1482,7 @@ dependencies = [
 
 [[package]]
 name = "kurzhaar-collector"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "arc-swap",
  "axum",
@@ -1517,7 +1517,7 @@ dependencies = [
 
 [[package]]
 name = "kurzhaar-consumer"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "axum",
  "blake3",
@@ -1543,7 +1543,7 @@ dependencies = [
 
 [[package]]
 name = "kurzhaar-core"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "ipnet",
  "serde",
@@ -1553,7 +1553,7 @@ dependencies = [
 
 [[package]]
 name = "kurzhaar-erasure"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "clickhouse",
  "getrandom 0.3.4",
@@ -1566,7 +1566,7 @@ dependencies = [
 
 [[package]]
 name = "kurzhaar-identity"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "hmac 0.12.1",
  "serde_json",
@@ -1576,11 +1576,11 @@ dependencies = [
 
 [[package]]
 name = "kurzhaar-mcp"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 
 [[package]]
 name = "kurzhaar-protocol"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1588,7 +1588,7 @@ dependencies = [
 
 [[package]]
 name = "kurzhaar-public-api"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "arc-swap",
  "axum",
@@ -1614,7 +1614,7 @@ dependencies = [
 
 [[package]]
 name = "kurzhaar-queue"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "futures-util",
@@ -1626,7 +1626,7 @@ dependencies = [
 
 [[package]]
 name = "kurzhaar-stream"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 
 [[package]]
 name = "lapin"

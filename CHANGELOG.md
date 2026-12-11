@@ -9,7 +9,7 @@ A pull request that changes behaviour adds its line under **Unreleased**. The re
 
 A release candidate (`platform@0.2.0-rc.1`, with `0.2.0-rc.1` in `Cargo.toml`) uses the section of its final version. While candidates are out the heading is `## 0.1.0 (release candidate)` and fixes add their lines there; the final release replaces it with the date.
 
-## 0.2.0 (release candidate)
+## 0.2.0 - 2026-12-11
 
 The public API: read the statistics of your sites from scripts and integrations with an API key.
 
