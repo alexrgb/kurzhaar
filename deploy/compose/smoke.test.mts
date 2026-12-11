@@ -3,7 +3,7 @@
 // from deploy/compose (Node 24 or newer):
 //   docker compose up -d --wait
 //   node --test smoke.test.mts
-// COMPOSE_PROJECT (default kurzhaar), COMPOSE_ENV_FILE, ADMIN_URL and COLLECTOR_URL point it
+// COMPOSE_PROJECT (default kurzhaar), COMPOSE_ENV_FILE, ADMIN_URL, COLLECTOR_URL and PUBLIC_API_URL point it
 // at another stack.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,6 +13,7 @@ import { randomBytes } from 'node:crypto';
 
 const ADMIN = process.env.ADMIN_URL ?? 'http://127.0.0.1:8090';
 const COLLECTOR = process.env.COLLECTOR_URL ?? 'http://127.0.0.1:8080';
+const PUBLIC_API = process.env.PUBLIC_API_URL ?? 'http://127.0.0.1:8081';
 const compose = [
   'compose',
   '-p',
@@ -41,6 +42,7 @@ test('the stack is up with its schema, salts and a ready collector', async () =>
   assert.equal((await fetch(`${ADMIN}/readyz`)).status, 200);
   assert.equal(sql('SELECT count(*) FROM collector_salts'), '2');
   assert.equal((await fetch(`${COLLECTOR}/readyz`)).status, 200);
+  assert.equal((await fetch(`${PUBLIC_API}/readyz`)).status, 200);
 });
 
 // verifies: REQ-ADMIN-Y9T1.S3 (logins are members of their group only; passwords are not in the compose file)
@@ -49,7 +51,8 @@ test('each service logs in with a login of its own group only', () => {
     sql(`SELECT string_agg(g.rolname, ',' ORDER BY g.rolname) FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles u ON u.oid = m.member WHERE u.rolname = '${login}'`);
   assert.equal(groups('kurzhaar_collector_login'), 'kurzhaar_collector');
   assert.equal(groups('kurzhaar_admin'), 'kurzhaar_admin_app');
-  assert.equal(sql("SELECT rolsuper OR rolcreaterole OR rolcreatedb FROM pg_roles WHERE rolname IN ('kurzhaar_admin', 'kurzhaar_collector_login') GROUP BY 1"), 'f');
+  assert.equal(groups('kurzhaar_api_login'), 'kurzhaar_service_reader');
+  assert.equal(sql("SELECT rolsuper OR rolcreaterole OR rolcreatedb FROM pg_roles WHERE rolname IN ('kurzhaar_admin', 'kurzhaar_collector_login', 'kurzhaar_api_login') GROUP BY 1"), 'f');
   // A password in the compose file is only ever a development default inside ${VAR:-default}.
   const file = readFileSync(new URL('./docker-compose.yml', import.meta.url), 'utf8');
   for (const [i, line] of file.split('\n').entries()) {
@@ -61,6 +64,7 @@ test('each service logs in with a login of its own group only', () => {
 });
 
 // verifies: REQ-ADMIN-Y9T1.S2 (a site created through the API is collected within seconds, no restart)
+// verifies: REQ-API-Q6JR.S1 (the collected view is read back through the public API with a new key)
 test('a site created through the admin API is collected within seconds', async () => {
   const email = `smoke-${randomBytes(4).toString('hex')}@example.com`;
   const password = randomBytes(18).toString('base64url');
@@ -92,4 +96,27 @@ test('a site created through the admin API is collected within seconds', async (
     queued = streamLength() > before;
   }
   assert.ok(queued, 'the collector did not queue a batch for the new site within 10 seconds');
+
+  const issued = await fetch(`${ADMIN}/admin/v1/api-keys`, {
+    method: 'POST',
+    headers: { ...headers, cookie },
+    body: JSON.stringify({ name: 'Smoke', scopes: ['read:stats'], siteIds: [site.id] }),
+  });
+  assert.equal(issued.status, 201);
+  const apiKey = ((await issued.json()) as { key: string }).key;
+
+  // A range around today, so that a run at midnight finds the view too.
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const url = `${PUBLIC_API}/v1/sites/${site.id}/stats/summary?from=${day(-1)}&to=${day(1)}`;
+  let views = 0;
+  let status = 0;
+  const asked = Date.now();
+  while (views < 1 && Date.now() - asked < 20_000) {
+    const res = await fetch(url, { headers: { authorization: `Bearer ${apiKey}` } });
+    status = res.status;
+    if (res.ok) views = ((await res.json()) as { views: number }).views;
+    if (views < 1) await sleep(500);
+  }
+  assert.ok(views >= 1, `the public API showed no view within 20 seconds (last status ${status})`);
+  assert.equal((await fetch(url)).status, 401);
 });

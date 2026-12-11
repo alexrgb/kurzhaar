@@ -25,10 +25,11 @@ pub struct KeyRecord {
 }
 
 /// One row of `service_sites`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Site {
     pub id: String,
     pub name: String,
+    /// IANA name. Reports are in UTC; the time zone is not applied yet.
     pub timezone: String,
 }
 

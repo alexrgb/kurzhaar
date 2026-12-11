@@ -1,6 +1,6 @@
 # deploy
 
-Docker Compose stack for local development and self-hosting. It contains the infrastructure (ClickHouse, Postgres, queue), the one-shot schema migrations, the **admin backend**, the **collector** and the **consumers** (one per sink). The public-api, mcp, stream, admin web app and dashboard are not implemented as services yet; placeholders are commented out at the bottom of `compose/docker-compose.yml`.
+Docker Compose stack for local development and self-hosting. It contains the infrastructure (ClickHouse, Postgres, queue), the one-shot schema migrations, the **admin backend**, the **collector**, the **public API** and the **consumers** (one per sink). The mcp, stream, admin web app and dashboard are not implemented as services yet; placeholders are commented out at the bottom of `compose/docker-compose.yml`.
 
 Layout: `compose/` (compose file, `.env.example`, ClickHouse config, Postgres logins, smoke test), `docker/` (Dockerfiles for the Rust services, the admin backend and the schema tool), `proxy/` (reverse proxy, later).
 
@@ -19,11 +19,11 @@ docker compose up -d --wait
 With `minimal` and with `full` plus a queue profile, compose also starts:
 
 1. `admin-migrate`: applies the Postgres migrations as the database owner and exits.
-2. `postgres-logins`: creates or updates the logins `kurzhaar_admin` (member of `kurzhaar_admin_app`) and `kurzhaar_collector_login` (member of `kurzhaar_collector` only) with `POSTGRES_ADMIN_PASSWORD` and `POSTGRES_COLLECTOR_PASSWORD`, and exits.
+2. `postgres-logins`: creates or updates the logins `kurzhaar_admin` (member of `kurzhaar_admin_app`), `kurzhaar_collector_login` (member of `kurzhaar_collector` only) and `kurzhaar_api_login` (member of `kurzhaar_service_reader` only) with `POSTGRES_ADMIN_PASSWORD`, `POSTGRES_COLLECTOR_PASSWORD` and `POSTGRES_API_PASSWORD`, and exits.
 3. `admin`: the admin API on `ADMIN_PORT` (default 8090); it creates today's and tomorrow's salts.
 4. `collector` (`collector-kafka`, `collector-rabbitmq` with those queue profiles) on `COLLECTOR_PORT` (default 8080). It reads sites, keys and salts from Postgres and hears changes within seconds.
 
-Set `KURZHAAR_ADMIN_SESSION_KEY` (`openssl rand -hex 32`) and the two login passwords before exposing anything. Create the first owner; the password is read from standard input:
+Set `KURZHAAR_ADMIN_SESSION_KEY` (`openssl rand -hex 32`), the three login passwords and `CLICKHOUSE_API_PASSWORD` before exposing anything. Create the first owner; the password is read from standard input:
 
 ```bash
 docker compose run --rm -T --no-deps admin create-owner --email you@example.com
@@ -31,19 +31,47 @@ docker compose run --rm -T --no-deps admin create-owner --email you@example.com
 
 Then sign in with `POST /admin/v1/auth/sign-in` and create sites under `/admin/v1/sites` (see `apps/admin/api/README.md` and `contracts/openapi/admin-api.json`).
 
-`smoke.test.mts` checks a running `minimal` stack end to end: schema, salts, logins, and a site created through the API being collected:
+`smoke.test.mts` checks a running `minimal` stack end to end: schema, salts, logins, and a site created through the admin API being collected and read back through the public API:
 
 ```bash
 docker compose up -d --wait
 node --test smoke.test.mts
 ```
 
+## Public API
+
+With `minimal` or `full`, compose also starts:
+
+1. `clickhouse-reader` (`clickhouse-reader-full`): after the schema migration, creates or updates the ClickHouse user `kurzhaar_api_reader`, which can only select from `kurzhaar_api`, with `CLICKHOUSE_API_PASSWORD`, and exits.
+2. `public-api` (`public-api-full`): the API on `PUBLIC_API_PORT` (default 8081). It writes nothing.
+
+Create an API key with the scope `read:stats` in the admin API (`POST /admin/v1/api-keys`); the key is shown once. Then:
+
+```bash
+curl -H "Authorization: Bearer $KEY" http://127.0.0.1:8081/v1/sites
+curl -H "Authorization: Bearer $KEY" "http://127.0.0.1:8081/v1/sites/$SITE/stats/summary?from=2026-12-01&to=2026-12-10"
+```
+
+Under `/v1/sites/{site}/stats/`: `summary`, `timeseries` (`interval=day` or `hour`), `pages`, `entry-pages`, `exit-pages`, `referrers`, `countries`. `from` and `to` are UTC dates and both are included. The full description is `contracts/openapi/public-api.json`.
+
+Keys are for servers and scripts: never put one into browser code. The API speaks plain HTTP, so put a TLS reverse proxy in front of it before exposing it.
+
+| Setting | Meaning |
+| --- | --- |
+| `KURZHAAR_PUBLIC_API_POSTGRES_URL` | required; a login that is a member of `kurzhaar_service_reader`. A login that can write is refused |
+| `KURZHAAR_PUBLIC_API_POSTGRES_TLS` | TLS for the Postgres connection |
+| `KURZHAAR_PUBLIC_API_CLICKHOUSE_URL` | required; the server that holds the API database |
+| `KURZHAAR_PUBLIC_API_CLICKHOUSE_USER`, `_PASSWORD` | an account with `SELECT` on that database and nothing else |
+| `KURZHAAR_PUBLIC_API_CLICKHOUSE_DATABASE` | default `kurzhaar_api` |
+| `KURZHAAR_PUBLIC_API_LISTEN` | default `0.0.0.0:8081` |
+| `KURZHAAR_PUBLIC_API_TRUSTED_PROXIES` | networks of your reverse proxies, so that failed sign-ins are limited per real client |
+
 ## Profiles
 
 | Profile | Starts | Use it for |
 | --- | --- | --- |
-| `minimal` | 1 ClickHouse (databases `kurzhaar_raw`, `kurzhaar_api`, `kurzhaar_dashboard`), Postgres, Redis, the schema migrations, the admin backend, the collector and 3 consumers | development, small installs |
-| `full` | 3 ClickHouse servers (RAW, API, dashboard; ADR XET8), Postgres, the schema migrations and the admin backend. **Add one queue profile**, which brings the collector and the consumers. | production-like setups |
+| `minimal` | 1 ClickHouse (databases `kurzhaar_raw`, `kurzhaar_api`, `kurzhaar_dashboard`), Postgres, Redis, the schema migrations, the admin backend, the collector, the public API and 3 consumers | development, small installs |
+| `full` | 3 ClickHouse servers (RAW, API, dashboard; ADR XET8), Postgres, the schema migrations, the admin backend and the public API. **Add one queue profile**, which brings the collector and the consumers. | production-like setups |
 | `queue-redis` | Redis (Redis Streams) and, with `full`, the three consumers | queue for `full` |
 | `queue-kafka` | Kafka, single-node KRaft, and, with `full`, topic creation and the three consumers | queue for `full` |
 | `queue-rabbitmq` | RabbitMQ with management UI and, with `full`, topology import and the three consumers | queue for `full` |
@@ -350,13 +378,14 @@ Each platform release (`platform@X.Y.Z`, ADR-WJV8 and ADR-131K) publishes these 
 | `ghcr.io/alexrgb/kurzhaar-erase` | the deletion command (see Deleting one person's events) |
 | `ghcr.io/alexrgb/kurzhaar-schema` | the schema migration tool |
 | `ghcr.io/alexrgb/kurzhaar-admin` | the admin backend: `migrate`, `serve` (default) and `create-owner`; published from `0.1.0-rc.2` on |
+| `ghcr.io/alexrgb/kurzhaar-public-api` | the public API; published from the first release after `0.1.0` |
 
 - **Tags:** every release has its full version (`0.1.0`); a stable release also moves `0.1` and `latest`, a release candidate (`0.2.0-rc.1`) moves nothing else. Pin the full version or the digest; the release notes list each digest.
 - **Notes:** the GitHub Release of each tag holds the changelog section, with "Operator action", the compatibility table and the upgrade order (schema, consumer, admin backend, then the collector), followed by the images and their digests.
 - **Where it came from:** `gh attestation verify oci://ghcr.io/alexrgb/kurzhaar-collector:0.1.0 --repo alexrgb/kurzhaar` checks that an image was built by this repository's release workflow. Each image also carries an SBOM and BuildKit provenance.
-- **In compose:** `KURZHAAR_VERSION` (default `dev`) names the collector, consumer, schema and admin images. With `dev`, which is never published, compose builds them from source; with a release version, run `docker compose pull` once, then `up`. Use `0.1.0-rc.2` or newer: `0.1.0-rc.1` has no admin image.
+- **In compose:** `KURZHAAR_VERSION` (default `dev`) names the collector, consumer, schema, admin and public API images. With `dev`, which is never published, compose builds them from source; with a release version, run `docker compose pull` once, then `up`. `0.1.0` and older have no public API image: with those versions, name the services you want instead of starting everything, or use `dev`.
 - Every Rust binary answers `--version`.
-- **The first release candidate is `platform@0.1.0-rc.1`.** After the first push of each image, a maintainer makes its GHCR package public and links it to the repository, once; for `kurzhaar-admin` that is after the first release that contains it.
+- **The first release candidate is `platform@0.1.0-rc.1`.** After the first push of each image, a maintainer makes its GHCR package public and links it to the repository, once; for `kurzhaar-admin` and `kurzhaar-public-api` that is after the first release that contains them.
 
 How to cut a release is described in `CHANGELOG.md`. Every pull request builds every image for amd64 and runs it once (the CI job "Images"); the image list is `deploy/images.json`.
 
@@ -366,6 +395,9 @@ All ports bind to `127.0.0.1` by default. Set `BIND_ADDRESS=0.0.0.0` only behind
 
 | Service | Port(s) | Variables |
 | --- | --- | --- |
+| Admin backend | 8090 | `ADMIN_PORT` |
+| Collector | 8080 | `COLLECTOR_PORT` |
+| Public API | 8081 | `PUBLIC_API_PORT` |
 | Postgres | 5432 | `POSTGRES_PORT` |
 | ClickHouse (minimal) | 8123 HTTP, 9000 native | `CH_HTTP_PORT`, `CH_NATIVE_PORT` |
 | ClickHouse RAW (full) | 8123, 9000 | `CH_RAW_HTTP_PORT`, `CH_RAW_NATIVE_PORT` |

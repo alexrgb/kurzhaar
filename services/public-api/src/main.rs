@@ -15,6 +15,10 @@ async fn main() {
             println!("public-api {}", env!("CARGO_PKG_VERSION"));
             return;
         }
+        Some("openapi") => {
+            print!("{}", kurzhaar_public_api::openapi::json());
+            return;
+        }
         // Images without curl use this as their container health check.
         Some("--healthcheck") => std::process::exit(healthcheck()),
         _ => {}

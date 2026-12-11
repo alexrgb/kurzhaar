@@ -9,8 +9,8 @@
 #   queue-kafka    Kafka (single-node KRaft), its topics and, with "full", the consumers
 #   queue-rabbitmq RabbitMQ, its topology and, with "full", the consumers
 #
-# See deploy/README.md. The schema migrations, the admin backend, the collector and the
-# consumers are built from this repository. The other application services are not
+# See deploy/README.md. The schema migrations, the admin backend, the collector, the public
+# API and the consumers are built from this repository. The other application services are not
 # implemented yet; their placeholders are at the bottom of this file and are commented out.
 
 name: kurzhaar
@@ -85,6 +85,40 @@ x-collector-needs: &collector-needs
   postgres-logins: { condition: service_completed_successfully }
   admin: { condition: service_healthy }
 
+# The public API (ADR-12D0). It reads Postgres through kurzhaar_service_reader and ClickHouse
+# with an account that can only select from the API database; it writes nothing.
+x-public-api: &public-api
+  build:
+    context: ../..
+    dockerfile: deploy/docker/rust.Dockerfile
+    args:
+      PACKAGE: kurzhaar-public-api
+      BIN: public-api
+  image: ghcr.io/alexrgb/kurzhaar-public-api:${KURZHAAR_VERSION:-dev}
+  restart: unless-stopped
+  ports:
+    - "${BIND_ADDRESS:-127.0.0.1}:${PUBLIC_API_PORT:-8081}:8081"
+  healthcheck:
+    test: ["CMD", "/usr/local/bin/service", "--healthcheck"]
+    interval: 5s
+    timeout: 5s
+    retries: 12
+    start_period: 10s
+
+x-public-api-env: &public-api-env
+  KURZHAAR_PUBLIC_API_POSTGRES_URL: postgres://kurzhaar_api_login:${POSTGRES_API_PASSWORD:-kurzhaar_dev_api}@postgres:5432/${POSTGRES_DB:-kurzhaar}
+  KURZHAAR_PUBLIC_API_CLICKHOUSE_USER: kurzhaar_api_reader
+  KURZHAAR_PUBLIC_API_CLICKHOUSE_PASSWORD: ${CLICKHOUSE_API_PASSWORD:-kurzhaar_dev_reader}
+
+# Makes (or updates) the read-only ClickHouse account of the public API, then exits.
+x-clickhouse-reader: &clickhouse-reader
+  image: clickhouse/clickhouse-server:${CLICKHOUSE_VERSION:-25.8}
+  restart: "no"
+  environment:
+    CLICKHOUSE_USER: ${CLICKHOUSE_USER:-kurzhaar}
+    CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-kurzhaar_dev}
+    READER_PASSWORD: ${CLICKHOUSE_API_PASSWORD:-kurzhaar_dev_reader}
+
 x-schema: &schema
   build:
     context: ../..
@@ -141,12 +175,13 @@ services:
       PGDATABASE: ${POSTGRES_DB:-kurzhaar}
       ADMIN_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-kurzhaar_dev_admin}
       COLLECTOR_PASSWORD: ${POSTGRES_COLLECTOR_PASSWORD:-kurzhaar_dev_collector}
+      API_PASSWORD: ${POSTGRES_API_PASSWORD:-kurzhaar_dev_api}
     volumes:
       - ./postgres/logins.sql:/logins.sql:ro
     entrypoint:
       - sh
       - -c
-      - psql -v ON_ERROR_STOP=1 -q -v admin_password="$$ADMIN_PASSWORD" -v collector_password="$$COLLECTOR_PASSWORD" -f /logins.sql
+      - psql -v ON_ERROR_STOP=1 -q -v admin_password="$$ADMIN_PASSWORD" -v collector_password="$$COLLECTOR_PASSWORD" -v api_password="$$API_PASSWORD" -f /logins.sql
 
   admin:
     <<: *admin
@@ -161,6 +196,58 @@ services:
       KURZHAAR_ADMIN_METRICS_LISTEN: 0.0.0.0:9091
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${ADMIN_PORT:-8090}:8090"
+
+  # --------------------------------------------------------------- Public API
+  # Statistics for scripts and integrations, on port 8081. One service per ClickHouse layout.
+  public-api:
+    <<: *public-api
+    profiles: [minimal]
+    depends_on:
+      postgres-logins: { condition: service_completed_successfully }
+      clickhouse-reader: { condition: service_completed_successfully }
+    environment:
+      <<: *public-api-env
+      KURZHAAR_PUBLIC_API_CLICKHOUSE_URL: http://clickhouse:8123
+
+  public-api-full:
+    <<: *public-api
+    profiles: [full]
+    depends_on:
+      postgres-logins: { condition: service_completed_successfully }
+      clickhouse-reader-full: { condition: service_completed_successfully }
+    environment:
+      <<: *public-api-env
+      KURZHAAR_PUBLIC_API_CLICKHOUSE_URL: http://clickhouse-api:8123
+
+  clickhouse-reader:
+    <<: *clickhouse-reader
+    profiles: [minimal]
+    depends_on:
+      schema-minimal: { condition: service_completed_successfully }
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        run() { clickhouse-client --host clickhouse --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --query "$$1"; }
+        run "CREATE USER IF NOT EXISTS kurzhaar_api_reader"
+        run "ALTER USER kurzhaar_api_reader IDENTIFIED WITH sha256_password BY '$$READER_PASSWORD'"
+        run "GRANT SELECT ON kurzhaar_api.* TO kurzhaar_api_reader"
+
+  clickhouse-reader-full:
+    <<: *clickhouse-reader
+    profiles: [full]
+    depends_on:
+      schema-full: { condition: service_completed_successfully }
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        run() { clickhouse-client --host clickhouse-api --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --query "$$1"; }
+        run "CREATE USER IF NOT EXISTS kurzhaar_api_reader"
+        run "ALTER USER kurzhaar_api_reader IDENTIFIED WITH sha256_password BY '$$READER_PASSWORD'"
+        run "GRANT SELECT ON kurzhaar_api.* TO kurzhaar_api_reader"
 
   # ---------------------------------------------------------------- Collector
   # Reads its sites, keys and salts from Postgres and hears changes at once (ADR-5F8M).
@@ -577,7 +664,6 @@ services:
   # NOT IMPLEMENTED YET. No images exist for these services. When they do,
   # uncomment, set the image, and make them depend_on the infrastructure above.
   #
-  # public-api:     # public analytics API
   # mcp:            # read-only MCP server
   # stream:         # public WebSocket stream of raw events
   # admin-ui:       # admin web app

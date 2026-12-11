@@ -10,7 +10,8 @@ COPY crates ./crates
 COPY services ./services
 # The public API builds the shared query templates into its binary (ADR-12D0).
 COPY schema/templates ./schema/templates
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+# `locked`: images built at the same time take turns, instead of unpacking the same crate twice.
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked -p "${PACKAGE}" \
  && cp "target/release/${BIN}" /usr/local/bin/service

@@ -95,12 +95,12 @@ test('the notes are the section followed by every image and its digest', () => {
 // verifies: REQ-RELEASE-XDHQ.S4 (one list feeds both workflows, and every entry in it can be built)
 test('deploy/images.json is valid and both workflows read it', () => {
   const images = parseImages(readFileSync(`${root}deploy/images.json`, 'utf8'));
-  assert.deepEqual(images.map((i) => i.name), ['kurzhaar-collector', 'kurzhaar-consumer', 'kurzhaar-erase', 'kurzhaar-schema', 'kurzhaar-admin']);
+  assert.deepEqual(images.map((i) => i.name), ['kurzhaar-collector', 'kurzhaar-consumer', 'kurzhaar-erase', 'kurzhaar-schema', 'kurzhaar-admin', 'kurzhaar-public-api']);
   for (const i of images) assert.ok(existsSync(`${root}${i.dockerfile}`), i.dockerfile);
   for (const wf of ['ci.yml', 'release.yml']) {
     const text = readFileSync(`${root}.github/workflows/${wf}`, 'utf8');
     assert.ok(text.includes('tools/release/src/cli.ts images'), `${wf} reads the list through the release tool`);
-    assert.ok(!/kurzhaar-(collector|consumer|erase|schema|admin)\b/.test(text), `${wf} names no image itself`);
+    assert.ok(!/kurzhaar-(collector|consumer|erase|schema|admin|public-api)\b/.test(text), `${wf} names no image itself`);
   }
 });
 

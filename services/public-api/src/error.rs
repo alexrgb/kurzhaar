@@ -21,9 +21,15 @@ pub enum ApiError {
     Unavailable,
 }
 
-#[derive(Serialize)]
-struct Body {
+/// The body of every error.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = Error)]
+pub(crate) struct Body {
+    /// Stable name of the error, for programs.
+    #[schema(value_type = String, example = "bad_request")]
     code: &'static str,
+    /// What went wrong, for people.
+    #[schema(value_type = String)]
     message: &'static str,
 }
 
