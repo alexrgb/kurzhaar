@@ -144,6 +144,8 @@ links:
     - REQ-DASHBOARD-XPJ4
     - REQ-DASHBOARD-KMCX
     - REQ-WEB-8PST
+    - REQ-WEB-G7M4
+    - REQ-RELEASE-3WHM
     - REQ-WEB-BP8X
     - REQ-WEB-NC60
     - REQ-WEB-GM5B
@@ -185,6 +187,8 @@ Every requirement scenario must be verified by at least one automated test that 
 - Public API: the `public-api` service over HTTP against a real ClickHouse and a real Postgres 17: the golden datasets (basic and visits) read through every statistics endpoint; date ranges, limits and injection attempts; the sites list and deleted sites; keys that are missing, unknown, revoked, expired, without the scope or for another site, and the shared vectors in `contracts/api-keys`; revocation by notification and by polling; a Postgres outage shorter and longer than 60 seconds with a controlled clock; rate and concurrency limits; read-only accounts; a scan of logs and answers for secrets; and the generated OpenAPI document against the committed one (REQ-API-QKF2, REQ-API-GWXX, REQ-API-G0T1, REQ-API-M0SM, REQ-API-AG5D, REQ-API-RQEX, REQ-API-2FME, REQ-API-YKTC, REQ-API-A46S, REQ-AUTH-B798, REQ-AUTH-TNJR, REQ-AUTH-BS03, REQ-AUTH-3FX4, REQ-AUTH-74ZF, REQ-AUTH-M491). The compose smoke test ends by reading the collected view back, and the release checks include the new image (REQ-API-Q6JR). Planned with ADR-12D0.
 - Dashboard API: the dashboard backend over HTTP against a real ClickHouse and a real Postgres 17: the golden datasets read through every report; date ranges, limits and unknown sites; the newest event of a site with and without events; tokens that are valid, missing, expired, changed, signed by another key or naming another algorithm, including one issued by the real admin backend; accounts that can only read; a scan of logs and answers for secrets; and the generated OpenAPI document against the committed one (REQ-DASHBOARD-1GGW, REQ-DASHBOARD-PMGN, REQ-DASHBOARD-962Y, REQ-DASHBOARD-XPJ4, REQ-DASHBOARD-KMCX). Planned with ADR-FW1N.
 - Web apps: browser tests against the compose stack through the one address: routing and reloads, sign-in, renewal and sign-out, the statistics screen with data, without data and with a failing backend, managing sites, keys and users in each role, and a check that no request leaves the host. The compose smoke test reads the collected view through the web address, and the release checks include the two new images (REQ-WEB-8PST, REQ-WEB-BP8X, REQ-WEB-NC60, REQ-WEB-GM5B). Planned with ADR-FW1N.
+- Domain and hosts: compose started with no domain and with a test domain; requests with each of the three `Host` values reach the web apps, the collector and the public API; the session cookies carry no `Domain`; the collector records the client address from `X-Forwarded-For` only when it comes from the compose network; the TLS mode serves a certificate for each host (REQ-WEB-G7M4). Planned with ADR-EPS8.
+- Terraform: `terraform fmt -check` and `terraform validate` in the pinned image in CI, a plan against a mock provider that lists exactly the expected records, and a scan of the module and its documentation for tokens and state files (REQ-RELEASE-3WHM). Planned with ADR-EPS8.
 - Integration: collector, queue, consumers and ClickHouse in Docker, including redelivery and queue outage cases, for each supported queue.
 - Language: `pnpm typecheck` runs strict TypeScript checks in every package, and a CI step fails when a `.js`, `.mjs`, `.cjs` or `.jsx` source file is tracked (REQ-TRACKER-2D61).
 - Contract: each service is checked against its OpenAPI document.
