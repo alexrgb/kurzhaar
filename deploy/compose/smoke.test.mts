@@ -3,17 +3,23 @@
 // from deploy/compose (Node 24 or newer):
 //   docker compose up -d --wait
 //   node --test smoke.test.mts
-// COMPOSE_PROJECT (default kurzhaar), COMPOSE_ENV_FILE, ADMIN_URL, COLLECTOR_URL and PUBLIC_API_URL point it
+// COMPOSE_PROJECT (default kurzhaar), COMPOSE_ENV_FILE, ADMIN_URL, COLLECTOR_URL, PUBLIC_API_URL, WEB_PORT and
+// WEB_DOMAIN point it
 // at another stack.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 
 const ADMIN = process.env.ADMIN_URL ?? 'http://127.0.0.1:8090';
 const COLLECTOR = process.env.COLLECTOR_URL ?? 'http://127.0.0.1:8080';
 const PUBLIC_API = process.env.PUBLIC_API_URL ?? 'http://127.0.0.1:8081';
+// The web edge: reached on this machine's port WEB_PORT (default 80) with the host name set by hand,
+// so that no name resolution is needed. WEB_DOMAIN is KURZHAAR_DOMAIN.
+const WEB_PORT = Number(process.env.WEB_PORT ?? 80);
+const WEB_DOMAIN = process.env.WEB_DOMAIN ?? 'kurzhaar.localhost';
 const compose = [
   'compose',
   '-p',
@@ -119,4 +125,28 @@ test('a site created through the admin API is collected within seconds', async (
   }
   assert.ok(views >= 1, `the public API showed no view within 20 seconds (last status ${status})`);
   assert.equal((await fetch(url)).status, 401);
+});
+
+function viaWeb(host: string, path: string): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: WEB_PORT, path, headers: { host: `${host}.${WEB_DOMAIN}` } }, (res) => {
+      let body = '';
+      res.on('data', (c) => (body += c));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+// verifies: REQ-WEB-G7M4.S1 (the six hosts reach their services through the web edge in compose)
+test('the web edge reaches every service by its host name', async () => {
+  assert.match((await viaWeb('app', '/')).body, /dashboard/);
+  assert.match((await viaWeb('admin', '/users')).body, /admin/);
+  assert.equal((await viaWeb('app-api', '/dashboard/v1/sites')).status, 503);
+  assert.equal((await viaWeb('admin-api', '/readyz')).status, 200);
+  assert.equal((await viaWeb('collect', '/readyz')).status, 200);
+  assert.equal((await viaWeb('api', '/readyz')).status, 200);
+  // The public API answers a request without a key itself, through the edge.
+  assert.equal((await viaWeb('api', '/v1/sites')).status, 401);
 });

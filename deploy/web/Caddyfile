@@ -1,0 +1,97 @@
+# The web edge of an installation (ADR-FW1N, ADR-EPS8). entrypoint.sh sets the KURZHAAR_*
+# values used below. A host is chosen by name alone; there is no routing by path.
+{
+	admin off
+	{$KURZHAAR_GLOBAL_LINE}
+}
+
+(site_tls) {
+	{$KURZHAAR_TLS_LINE}
+}
+
+(static_headers) {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+	}
+}
+
+# Cross-origin calls from the two web apps, with cookies. Any other origin gets no CORS
+# headers at all, so the browser refuses it.
+(cors_from_the_web_apps) {
+	@allowed expression `{header.Origin} in ['{$KURZHAAR_ORIGIN_APP}', '{$KURZHAAR_ORIGIN_ADMIN}']`
+	header Vary Origin
+	header @allowed {
+		Access-Control-Allow-Origin "{header.Origin}"
+		Access-Control-Allow-Credentials "true"
+	}
+	@preflight {
+		method OPTIONS
+		expression `{header.Origin} in ['{$KURZHAAR_ORIGIN_APP}', '{$KURZHAAR_ORIGIN_ADMIN}']`
+	}
+	handle @preflight {
+		header Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE"
+		header Access-Control-Allow-Headers "content-type, x-kurzhaar-csrf"
+		header Access-Control-Max-Age "600"
+		respond 204
+	}
+}
+
+# Health check of the edge itself; not published.
+http://:8088 {
+	respond /healthz 200
+}
+
+# The dashboard
+{$KURZHAAR_SCHEME}app.{$KURZHAAR_DOMAIN} {
+	import site_tls
+	import static_headers
+	root * /srv/app
+	try_files {path} {path}.html {path}/index.html /index.html
+	file_server
+}
+
+# Its API. The dashboard backend is not built yet.
+{$KURZHAAR_SCHEME}app-api.{$KURZHAAR_DOMAIN} {
+	import site_tls
+	import cors_from_the_web_apps
+	handle {
+		respond `{"error":"not_available"}` 503
+	}
+}
+
+# The admin
+{$KURZHAAR_SCHEME}admin.{$KURZHAAR_DOMAIN} {
+	import site_tls
+	import static_headers
+	root * /srv/admin
+	try_files {path} {path}.html {path}/index.html /index.html
+	file_server
+}
+
+# Its API
+{$KURZHAAR_SCHEME}admin-api.{$KURZHAAR_DOMAIN} {
+	import site_tls
+	import cors_from_the_web_apps
+	handle {
+		reverse_proxy admin:8090
+	}
+}
+
+# Trackers on customer sites. The session cookie is valid for the whole domain, so it is
+# removed here: the collector never sees it.
+{$KURZHAAR_SCHEME}collect.{$KURZHAAR_DOMAIN} {
+	import site_tls
+	reverse_proxy collector-upstream:8080 {
+		header_up -Cookie
+	}
+}
+
+# Scripts and integrations with an API key; same rule for the cookie.
+{$KURZHAAR_SCHEME}api.{$KURZHAAR_DOMAIN} {
+	import site_tls
+	reverse_proxy public-api-upstream:8081 {
+		header_up -Cookie
+	}
+}

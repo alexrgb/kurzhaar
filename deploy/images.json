@@ -46,5 +46,13 @@
     "build_args": { "PACKAGE": "kurzhaar-public-api", "BIN": "public-api" },
     "smoke": ["--version"],
     "prints_version": true
+  },
+  {
+    "name": "kurzhaar-web",
+    "title": "Kurzhaar web edge",
+    "dockerfile": "deploy/docker/web.Dockerfile",
+    "build_args": {},
+    "smoke": ["validate"],
+    "prints_version": false
   }
 ]

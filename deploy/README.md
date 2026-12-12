@@ -66,6 +66,33 @@ Keys are for servers and scripts: never put one into browser code. The API speak
 | `KURZHAAR_PUBLIC_API_LISTEN` | default `0.0.0.0:8081` |
 | `KURZHAAR_PUBLIC_API_TRUSTED_PROXIES` | networks of your reverse proxies, so that failed sign-ins are limited per real client |
 
+## Hosts and the web edge
+
+One container, `web` (image `kurzhaar-web`, Caddy), listens on ports 80 and 443 and sends each request to a service by its host name (ADR-EPS8). Six names are made from `KURZHAAR_DOMAIN`:
+
+| Host | Goes to |
+| --- | --- |
+| `app.<domain>` | the dashboard web app (a placeholder page until it is built) |
+| `app-api.<domain>` | the dashboard backend (answers 503 until it is built) |
+| `admin.<domain>` | the admin web app (a placeholder page until it is built) |
+| `admin-api.<domain>` | the admin backend |
+| `collect.<domain>` | the collector; point the tracker's endpoint here |
+| `api.<domain>` | the public API |
+
+**Locally.** The default domain is `kurzhaar.localhost`: open `http://app.kurzhaar.localhost`, `http://collect.kurzhaar.localhost` and so on, with no port number. Browsers and current `curl` resolve every `.localhost` name to this machine, so nothing is installed or edited. If another program holds port 80 or 443, set `KURZHAAR_HTTP_PORT` or `KURZHAAR_HTTPS_PORT`; addresses then carry that port. A tool that does not resolve `.localhost` can use `curl --resolve` or send the `Host` header itself.
+
+`KURZHAAR_TLS` chooses the scheme:
+
+- `off` (default): plain HTTP. Chrome and Firefox accept the session cookie on `.localhost` over HTTP; Safari does not.
+- `internal`: HTTPS with certificates from Caddy's own authority, for Safari or to try the real path. Trust the authority once: `docker compose cp web:/data/caddy/pki/authorities/local/root.crt ./kurzhaar-local-root.crt`, then add that file to your keychain.
+- `acme`: HTTPS with Let's Encrypt certificates for the six names. It needs a real domain whose six DNS records point at this host, `BIND_ADDRESS=0.0.0.0`, and ports 80 and 443 reachable from the internet. The edge refuses it for a `.localhost` domain or with other ports.
+
+**Cookies and CORS.** The sign-in cookie is meant to be valid for the whole domain, so the edge removes the `Cookie` header from every request it forwards to `collect.` and `api.`. The two API hosts answer cross-origin requests only from the exact addresses of the two web apps, with credentials.
+
+**Client addresses.** The edge sends `X-Forwarded-For`. The collector and the public API believe it only from the compose network, `KURZHAAR_NETWORK_SUBNET` (default `172.29.88.0/24`).
+
+The edge needs the services to be running to answer for them: a host whose service is not started (for example `collect.` with no collector profile) answers 502.
+
 ## Profiles
 
 | Profile | Starts | Use it for |
@@ -379,11 +406,12 @@ Each platform release (`platform@X.Y.Z`, ADR-WJV8 and ADR-131K) publishes these 
 | `ghcr.io/alexrgb/kurzhaar-schema` | the schema migration tool |
 | `ghcr.io/alexrgb/kurzhaar-admin` | the admin backend: `migrate`, `serve` (default) and `create-owner`; published from `0.1.0-rc.2` on |
 | `ghcr.io/alexrgb/kurzhaar-public-api` | the public API; published from the first release after `0.1.0` |
+| `ghcr.io/alexrgb/kurzhaar-web` | the web edge (Caddy): hosts, TLS and routing for people, trackers and API clients |
 
 - **Tags:** every release has its full version (`0.1.0`); a stable release also moves `0.1` and `latest`, a release candidate (`0.2.0-rc.1`) moves nothing else. Pin the full version or the digest; the release notes list each digest.
 - **Notes:** the GitHub Release of each tag holds the changelog section, with "Operator action", the compatibility table and the upgrade order (schema, consumer, admin backend, then the collector), followed by the images and their digests.
 - **Where it came from:** `gh attestation verify oci://ghcr.io/alexrgb/kurzhaar-collector:0.1.0 --repo alexrgb/kurzhaar` checks that an image was built by this repository's release workflow. Each image also carries an SBOM and BuildKit provenance.
-- **In compose:** `KURZHAAR_VERSION` (default `dev`) names the collector, consumer, schema, admin and public API images. With `dev`, which is never published, compose builds them from source; with a release version, run `docker compose pull` once, then `up`. `0.1.0` and older have no public API image: with those versions, name the services you want instead of starting everything, or use `dev`.
+- **In compose:** `KURZHAAR_VERSION` (default `dev`) names the collector, consumer, schema, admin, public API and web images. With `dev`, which is never published, compose builds them from source; with a release version, run `docker compose pull` once, then `up`. `0.1.0` and older have no public API image: with those versions, name the services you want instead of starting everything, or use `dev`.
 - Every Rust binary answers `--version`.
 - **The first release candidate is `platform@0.1.0-rc.1`.** After the first push of each image, a maintainer makes its GHCR package public and links it to the repository, once; for `kurzhaar-admin` and `kurzhaar-public-api` that is after the first release that contains them.
 
@@ -398,6 +426,7 @@ All ports bind to `127.0.0.1` by default. Set `BIND_ADDRESS=0.0.0.0` only behind
 | Admin backend | 8090 | `ADMIN_PORT` |
 | Collector | 8080 | `COLLECTOR_PORT` |
 | Public API | 8081 | `PUBLIC_API_PORT` |
+| Web edge | 80 and 443 | `KURZHAAR_HTTP_PORT`, `KURZHAAR_HTTPS_PORT` |
 | Postgres | 5432 | `POSTGRES_PORT` |
 | ClickHouse (minimal) | 8123 HTTP, 9000 native | `CH_HTTP_PORT`, `CH_NATIVE_PORT` |
 | ClickHouse RAW (full) | 8123, 9000 | `CH_RAW_HTTP_PORT`, `CH_RAW_NATIVE_PORT` |

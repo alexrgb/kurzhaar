@@ -9,6 +9,17 @@ A pull request that changes behaviour adds its line under **Unreleased**. The re
 
 A release candidate (`platform@0.2.0-rc.1`, with `0.2.0-rc.1` in `Cargo.toml`) uses the section of its final version. While candidates are out the heading is `## 0.1.0 (release candidate)` and fixes add their lines there; the final release replaces it with the date.
 
+## Unreleased
+
+### Added
+
+- Web edge (ADR-FW1N, ADR-EPS8): the new image `kurzhaar-web` (Caddy) and the compose service `web` serve six hosts under `KURZHAAR_DOMAIN` on ports 80 and 443: `app.`, `app-api.`, `admin.`, `admin-api.`, `collect.` and `api.`. The default domain is `kurzhaar.localhost`, which needs no DNS. `KURZHAAR_TLS` is `off`, `internal` or `acme`. The admin API is reachable on `admin-api.`, the collector on `collect.`, the public API on `api.`; the two web apps are placeholder pages and `app-api.` answers 503 until they are built.
+
+### Operator action
+
+- Compose: ports 80 and 443 on `BIND_ADDRESS` must be free (or set `KURZHAAR_HTTP_PORT` and `KURZHAAR_HTTPS_PORT`). Compose now fixes its network to `172.29.88.0/24` (`KURZHAAR_NETWORK_SUBNET`) so that the collector and the public API trust the web edge's `X-Forwarded-For`; change it if it collides with a network of yours.
+- Without compose nothing changes; the web edge is optional.
+
 ## 0.2.0 - 2026-12-11
 
 The public API: read the statistics of your sites from scripts and integrations with an API key.
