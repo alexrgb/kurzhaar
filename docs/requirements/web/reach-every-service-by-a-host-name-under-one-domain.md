@@ -14,8 +14,8 @@ The web image SHALL serve `app.`, `collect.` and `api.` hosts of the configured 
 - **THEN** `app.` serves the web apps and their APIs, `collect.` reaches the collector, and `api.` reaches the public API
 
 #### Scenario: Local default {#S2}
-- **WHEN** compose is started with no domain set
-- **THEN** the three `kurzhaar.localhost` hosts answer on the local machine without any DNS or hosts-file change
+- **WHEN** compose is started with no domain set and no port set
+- **THEN** the three `kurzhaar.localhost` hosts answer on the local machine at their plain addresses, with no port number, DNS or hosts-file change
 
 #### Scenario: Session cookie stays on the app host {#S3}
 - **WHEN** a user signs in on the `app.` host

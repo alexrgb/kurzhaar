@@ -40,22 +40,30 @@ The edge adds `X-Forwarded-For`. The collector and the public API already read i
 
 ### Local development
 
-The default is `KURZHAAR_DOMAIN=kurzhaar.localhost`, so a developer opens:
+Local and production use the same setup, driven by environment variables, with no port numbers in any address. In `.env` a developer sets nothing, or only:
 
-- `http://app.kurzhaar.localhost:8000`
-- `http://collect.kurzhaar.localhost:8000`
-- `http://api.kurzhaar.localhost:8000`
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `KURZHAAR_DOMAIN` | `kurzhaar.localhost` | the domain the three hosts are made from |
+| `KURZHAAR_TLS` | `off` | `off` (HTTP), `internal` (certificates from Caddy's own local authority), or `acme` (Let's Encrypt) |
+| `BIND_ADDRESS` | `127.0.0.1` | the address ports 80 and 443 are published on |
 
-Names under `.localhost` resolve to the local machine in browsers and in current `curl` without any DNS, hosts-file edit or network. Nothing is installed.
+`kurzhaar-web` always publishes ports 80 and 443, so with the defaults a developer opens:
+
+- `http://app.kurzhaar.localhost`
+- `http://collect.kurzhaar.localhost`
+- `http://api.kurzhaar.localhost`
+
+Names under `.localhost` resolve to the local machine in browsers and in current `curl` without any DNS, hosts-file edit or network. Nothing is installed. Docker Desktop and Linux Docker both allow publishing 80 and 443 on the loopback address. If another program holds one of them, the developer sets `KURZHAAR_HTTP_PORT` or `KURZHAAR_HTTPS_PORT` and the addresses then carry that port; this is the only case with a port number.
 
 - Local HTTP is the default. Chrome and Firefox accept `Secure` cookies on `localhost` names over HTTP; Safari does not.
-- For Safari, or to test the real HTTPS path, `KURZHAAR_TLS=internal` makes Caddy issue certificates from its own local authority on `https://*.kurzhaar.localhost:8443`; the developer trusts that authority once. A short script prints the root certificate and the command to trust it.
+- For Safari, or to test the real HTTPS path, `KURZHAAR_TLS=internal` serves `https://app.kurzhaar.localhost` and the others with certificates from Caddy's local authority; the developer trusts that authority once. A short script prints the root certificate and the command to trust it.
 - Tools that do not resolve `.localhost` (some resolvers on macOS and in containers) use an explicit address: `curl --resolve` or a `Host` header. The compose smoke test does the latter, so it needs no name resolution at all.
-- Everything runs in Docker through the existing compose file. The only additions are the `kurzhaar-web` routes and the `KURZHAAR_DOMAIN` and `KURZHAAR_TLS` variables in `.env.example`.
+- Everything runs in Docker through the existing compose file. The additions are the `kurzhaar-web` routes and the variables above in `.env.example`.
 
 ### Production
 
-For a real domain the operator sets `KURZHAAR_DOMAIN=example.org`, `BIND_ADDRESS=0.0.0.0`, and opens ports 80 and 443. `kurzhaar-web` obtains and renews a Let's Encrypt certificate for each of the three hosts by itself (HTTP-01), so no certificate is stored in the repository or provided by hand. Compose publishes 80 and 443 only when a real domain is set.
+The same variables, with real values: `KURZHAAR_DOMAIN=example.org`, `KURZHAAR_TLS=acme`, `BIND_ADDRESS=0.0.0.0`, and ports 80 and 443 open. `kurzhaar-web` obtains and renews a Let's Encrypt certificate for each of the three hosts by itself (HTTP-01), so no certificate is stored in the repository or provided by hand. The Compose file is the same as for a laptop.
 
 ### DNS records with Terraform
 
@@ -86,8 +94,8 @@ Rules for the module:
 ## Consequences
 
 - Operators have one domain setting instead of several URLs, and a tracker snippet can point at `collect.<domain>`.
-- The default local setup needs no configuration, and the same compose file serves a developer and an installation.
+- The default local setup needs no configuration and no port numbers, but ports 80 and 443 on the loopback address must be free, and the same compose file serves a developer and an installation.
 - Safari users and anyone testing TLS must trust a local authority once.
-- A production installation needs ports 80 and 443 reachable from the internet and three DNS records before certificates can be issued; until then the hosts answer only on the loopback ports.
+- A production installation needs ports 80 and 443 reachable from the internet and three DNS records before certificates can be issued; until then the hosts are not reachable from outside.
 - Terraform becomes a documented, validated part of the repository but is never run by CI against a real account.
 - Cloudflare is the only DNS provider at first; its records are unproxied by default, and anyone who proxies them accepts the privacy cost.
