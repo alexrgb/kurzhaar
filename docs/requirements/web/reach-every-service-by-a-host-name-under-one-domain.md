@@ -7,7 +7,7 @@ links:
     - ADR-EPS8
 ---
 ### Requirement: Reach every service by a host name under one domain
-The web image SHALL serve the `app.`, `api.`, `admin.`, `admin-api.`, `collect.` and `public-api.` hosts of the configured domain, send each to its service, and default to `kurzhaar.localhost` so that local development needs no DNS.
+The web image SHALL serve the `app.`, `app-api.`, `admin.`, `admin-api.`, `collect.` and `api.` hosts of the configured domain, send each to its service, and default to `kurzhaar.localhost` so that local development needs no DNS.
 
 #### Scenario: Routing by host {#S1}
 - **WHEN** a request for each of the six hosts reaches the web image
@@ -18,7 +18,7 @@ The web image SHALL serve the `app.`, `api.`, `admin.`, `admin-api.`, `collect.`
 - **THEN** the six `kurzhaar.localhost` hosts answer on the local machine at their plain addresses, with no port number, DNS or hosts-file change
 
 #### Scenario: Cookie never reaches the machine hosts {#S3}
-- **WHEN** a signed-in browser calls the `collect.` or `public-api.` host
+- **WHEN** a signed-in browser calls the `collect.` or `api.` host
 - **THEN** the service behind it receives no `Cookie` header
 
 #### Scenario: Real client address {#S4}

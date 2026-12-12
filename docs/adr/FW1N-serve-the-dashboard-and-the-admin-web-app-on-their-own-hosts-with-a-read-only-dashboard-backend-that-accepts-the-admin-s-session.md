@@ -29,7 +29,7 @@ A new image, `kurzhaar-web`, is the only entry point for people. It is a [Caddy]
 | Host | What it is | Goes to |
 | --- | --- | --- |
 | `app.<domain>` | the dashboard web app | static files |
-| `api.<domain>` | the dashboard API, under `/dashboard/v1` | dashboard backend |
+| `app-api.<domain>` | the dashboard API, under `/dashboard/v1` | dashboard backend |
 | `admin.<domain>` | the admin web app | static files |
 | `admin-api.<domain>` | the admin API, under `/admin/v1` (the contract of ADR-5F8M, unchanged) | admin backend |
 

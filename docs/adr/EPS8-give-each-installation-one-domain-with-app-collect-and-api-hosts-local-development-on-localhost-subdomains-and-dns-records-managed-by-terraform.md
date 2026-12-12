@@ -28,17 +28,17 @@ An installation is configured with one setting, `KURZHAAR_DOMAIN`. Six host name
 | Host | Who uses it | Goes to |
 | --- | --- | --- |
 | `app.<domain>` | people: the dashboard | dashboard web app |
-| `api.<domain>` | the dashboard web app | dashboard backend |
+| `app-api.<domain>` | the dashboard web app | dashboard backend |
 | `admin.<domain>` | people: the admin | admin web app |
 | `admin-api.<domain>` | the admin web app and the dashboard's sign-in | admin backend |
 | `collect.<domain>` | trackers on customer sites | collector |
-| `public-api.<domain>` | scripts and integrations with an API key | public API |
+| `api.<domain>` | scripts and integrations with an API key | public API |
 
-`api.` belongs to the dashboard, as in ADR-FW1N; the key-based public API is `public-api.` so that the two are not confused. The bare `<domain>` is left free for the operator's own site; Kurzhaar does not serve it.
+`api.` is the public API, the one that integrations call with an API key; the dashboard's own backend is `app-api.`, next to `admin-api.`. The bare `<domain>` is left free for the operator's own site; Kurzhaar does not serve it.
 
 `kurzhaar-web` is the only container that listens on the public network. It chooses by host name alone; there is no path routing between applications. The collector, the public API and the two backends also stay reachable on their own loopback ports for health checks and for operators who put their own proxy in front.
 
-The people's hosts share one session cookie (ADR-FW1N), so they are one site. The collector is called cross-origin from other people's sites and must never receive that cookie, so for `collect.` and `public-api.` the edge removes the `Cookie` header before forwarding.
+The people's hosts share one session cookie (ADR-FW1N), so they are one site. The collector is called cross-origin from other people's sites and must never receive that cookie, so for `collect.` and `api.` the edge removes the `Cookie` header before forwarding.
 
 The edge adds `X-Forwarded-For`. The collector and the public API already read it only from `TRUSTED_PROXIES`; compose sets that to the compose network so the real client address is seen, and nowhere else.
 
@@ -56,8 +56,8 @@ Local and production use the same setup, driven by environment variables, with n
 
 - `http://app.kurzhaar.localhost` (dashboard)
 - `http://admin.kurzhaar.localhost` (admin)
-- `http://api.kurzhaar.localhost` and `http://admin-api.kurzhaar.localhost` (their APIs)
-- `http://collect.kurzhaar.localhost` and `http://public-api.kurzhaar.localhost`
+- `http://app-api.kurzhaar.localhost` and `http://admin-api.kurzhaar.localhost` (their APIs)
+- `http://collect.kurzhaar.localhost` and `http://api.kurzhaar.localhost`
 
 Names under `.localhost` resolve to the local machine in browsers and in current `curl` without any DNS, hosts-file edit or network. Nothing is installed. Docker Desktop and Linux Docker both allow publishing 80 and 443 on the loopback address. If another program holds one of them, the developer sets `KURZHAAR_HTTP_PORT` or `KURZHAAR_HTTPS_PORT` and the addresses then carry that port; this is the only case with a port number.
 
