@@ -1,7 +1,7 @@
 ---
 id: ADR-EPS8
 type: adr
-status: proposed
+status: accepted
 links:
   refines:
     - ADR-FW1N
