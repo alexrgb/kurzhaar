@@ -11,7 +11,7 @@ links:
 The dashboard backend SHALL answer only a request that carries an unexpired access token signed by the admin backend, and SHALL verify it with the public key alone.
 
 #### Scenario: Signed in {#S1}
-- **WHEN** a user signs in through the admin backend and calls the dashboard backend with the cookies that were set
+- **WHEN** a user signs in through the admin backend and calls the dashboard backend with the shared access cookie that was set
 - **THEN** the request is answered, for every role
 
 #### Scenario: Not signed in {#S2}
