@@ -11,7 +11,7 @@ The repository SHALL provide a Terraform module that creates the DNS records of 
 
 #### Scenario: Records {#S1}
 - **WHEN** the module is given a domain and a server address
-- **THEN** it plans `A` (and `AAAA` if given) records for `app`, `collect` and `api`, unproxied, and one `CAA` record for Let's Encrypt
+- **THEN** it plans `A` (and `AAAA` if given) records for the six hosts, unproxied, and one `CAA` record for Let's Encrypt
 
 #### Scenario: No secrets in files {#S2}
 - **WHEN** the module and its documentation are read
