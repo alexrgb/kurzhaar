@@ -19,4 +19,4 @@ The web image SHALL serve both web apps as static files and forward `/admin/v1` 
 
 #### Scenario: Compose and release {#S3}
 - **WHEN** compose is started and a release is made
-- **THEN** the web apps answer on port 8000, a collected view appears on the dashboard, and the release publishes `kurzhaar-web` and `kurzhaar-dashboard-api`
+- **THEN** the web apps answer on ports 80 and 443, a collected view appears on the dashboard, and the release publishes `kurzhaar-web` and `kurzhaar-dashboard-api`

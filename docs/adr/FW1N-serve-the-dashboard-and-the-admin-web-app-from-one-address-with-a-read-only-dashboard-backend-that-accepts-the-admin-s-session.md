@@ -35,7 +35,7 @@ A new image, `kurzhaar-web`, is the single entry point for people. It is a [Cadd
 
 Both frontends are Next.js built as a static export, so no Node server runs for them. Everything is one origin, so the session cookies work as they are and no CORS is needed. The pages load nothing from other hosts: no fonts, scripts or analytics from a third party.
 
-Compose starts it on `127.0.0.1:8000`. When the operator gives it a domain name, Caddy obtains a certificate and serves HTTPS. The session cookies are `Secure`, so anywhere else than on the local machine the web apps need HTTPS.
+Compose publishes it on ports 80 and 443 of `127.0.0.1`; hosts and TLS are set by ADR-EPS8. When the operator gives it a domain name, Caddy obtains a certificate and serves HTTPS. The session cookies are `Secure`, so anywhere else than on the local machine the web apps need HTTPS.
 
 The collector and the public API keep their own ports; routing them through this address is not part of this record.
 
