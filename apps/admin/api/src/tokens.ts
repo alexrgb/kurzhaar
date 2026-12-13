@@ -34,6 +34,12 @@ export class SessionKey {
     return new SessionKey(createPrivateKey({ key: der, format: 'der', type: 'pkcs8' }));
   }
 
+  /** The raw 32-byte Ed25519 public key as 64 hex characters. */
+  publicKeyHex(): string {
+    const der = this.publicKey.export({ format: 'der', type: 'spki' });
+    return der.subarray(der.length - 32).toString('hex');
+  }
+
   toString(): string {
     return 'SessionKey(***)';
   }

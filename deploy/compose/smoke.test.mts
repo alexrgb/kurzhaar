@@ -79,7 +79,11 @@ test('a site created through the admin API is collected within seconds', async (
   const headers = { 'content-type': 'application/json', 'x-kurzhaar-csrf': '1' };
   const signIn = await fetch(`${ADMIN}/admin/v1/auth/sign-in`, { method: 'POST', headers, body: JSON.stringify({ email, password }) });
   assert.equal(signIn.status, 204);
-  const cookie = signIn.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+  const setCookies = signIn.headers.getSetCookie();
+  // The access cookie is shared by the whole domain; the refresh cookie stays on the admin API.
+  assert.match(setCookies.find((c) => c.startsWith('kz_access='))!, new RegExp(`; Path=/; Domain=\\.${WEB_DOMAIN.replaceAll('.', '\\.')};`));
+  assert.doesNotMatch(setCookies.find((c) => c.startsWith('kz_refresh='))!, /Domain=/);
+  const cookie = setCookies.map((c) => c.split(';')[0]).join('; ');
   const created = await fetch(`${ADMIN}/admin/v1/sites`, { method: 'POST', headers: { ...headers, cookie }, body: JSON.stringify({ name: 'Smoke' }) });
   assert.equal(created.status, 201);
   const site = (await created.json()) as { id: string; keys: { key: string }[] };
@@ -125,11 +129,22 @@ test('a site created through the admin API is collected within seconds', async (
   }
   assert.ok(views >= 1, `the public API showed no view within 20 seconds (last status ${status})`);
   assert.equal((await fetch(url)).status, 401);
+
+  // The dashboard backend answers the same session, through the web edge, with the same numbers.
+  // verifies: REQ-DASHBOARD-1GGW.S1 (a user who signed in through the real admin backend is answered)
+  // verifies: REQ-DASHBOARD-PMGN.S1 (the dashboard and the public API give the same numbers)
+  const dashboard = `/dashboard/v1/sites/${site.id}/stats/summary?from=${day(-1)}&to=${day(1)}`;
+  const mine = await viaWeb('app-api', dashboard, { cookie });
+  assert.equal(mine.status, 200, mine.body);
+  const publicNumbers = (await (await fetch(url, { headers: { authorization: `Bearer ${apiKey}` } })).json()) as Record<string, number>;
+  assert.deepEqual(JSON.parse(mine.body), publicNumbers);
+  assert.equal((await viaWeb('app-api', dashboard)).status, 401);
+  assert.ok((JSON.parse((await viaWeb('app-api', '/dashboard/v1/sites', { cookie })).body) as { id: string }[]).some((s) => s.id === site.id));
 });
 
-function viaWeb(host: string, path: string): Promise<{ status: number; body: string }> {
+function viaWeb(host: string, path: string, headers: Record<string, string> = {}): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port: WEB_PORT, path, headers: { host: `${host}.${WEB_DOMAIN}` } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port: WEB_PORT, path, headers: { host: `${host}.${WEB_DOMAIN}`, ...headers } }, (res) => {
       let body = '';
       res.on('data', (c) => (body += c));
       res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
@@ -143,7 +158,8 @@ function viaWeb(host: string, path: string): Promise<{ status: number; body: str
 test('the web edge reaches every service by its host name', async () => {
   assert.match((await viaWeb('app', '/')).body, /dashboard/);
   assert.match((await viaWeb('admin', '/users')).body, /admin/);
-  assert.equal((await viaWeb('app-api', '/dashboard/v1/sites')).status, 503);
+  // The dashboard backend refuses a request without a session.
+  assert.equal((await viaWeb('app-api', '/dashboard/v1/sites')).status, 401);
   assert.equal((await viaWeb('admin-api', '/readyz')).status, 200);
   assert.equal((await viaWeb('collect', '/readyz')).status, 200);
   assert.equal((await viaWeb('api', '/readyz')).status, 200);

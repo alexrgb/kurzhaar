@@ -38,6 +38,16 @@ docker compose up -d --wait
 node --test smoke.test.mts
 ```
 
+## Dashboard backend
+
+`dashboard-api` (`dashboard-api-full`) serves the statistics to the dashboard's signed-in users on `DASHBOARD_API_PORT` (default 8091), and on `app.` → `app-api.<domain>` through the web edge (ADR-FW1N). It writes nothing. Its two logins are made by compose: Postgres `kurzhaar_dashboard_login`, which reads only the list of sites, and ClickHouse `kurzhaar_dashboard_reader`, which can only select from `kurzhaar_dashboard`. It accepts the sign-in session of the admin backend, which it checks with the public key only:
+
+```bash
+docker compose run --rm admin session-public-key
+```
+
+Put the output in `KURZHAAR_SESSION_PUBLIC_KEY` in `.env` whenever you set a new `KURZHAAR_ADMIN_SESSION_KEY`. The default fits the all-zero development key. A wrong key never lets anyone in: every request is refused with 401. The admin backend gives the access cookie to every host of `KURZHAAR_DOMAIN` (`KURZHAAR_ADMIN_COOKIE_DOMAIN`, set by compose), so one sign-in serves the dashboard and the admin.
+
 ## Public API
 
 With `minimal` or `full`, compose also starts:
@@ -73,7 +83,7 @@ One container, `web` (image `kurzhaar-web`, Caddy), listens on ports 80 and 443 
 | Host | Goes to |
 | --- | --- |
 | `app.<domain>` | the dashboard web app (a placeholder page until it is built) |
-| `app-api.<domain>` | the dashboard backend (answers 503 until it is built) |
+| `app-api.<domain>` | the dashboard backend |
 | `admin.<domain>` | the admin web app (a placeholder page until it is built) |
 | `admin-api.<domain>` | the admin backend |
 | `collect.<domain>` | the collector; point the tracker's endpoint here |
@@ -406,12 +416,13 @@ Each platform release (`platform@X.Y.Z`, ADR-WJV8 and ADR-131K) publishes these 
 | `ghcr.io/alexrgb/kurzhaar-schema` | the schema migration tool |
 | `ghcr.io/alexrgb/kurzhaar-admin` | the admin backend: `migrate`, `serve` (default) and `create-owner`; published from `0.1.0-rc.2` on |
 | `ghcr.io/alexrgb/kurzhaar-public-api` | the public API; published from the first release after `0.1.0` |
+| `ghcr.io/alexrgb/kurzhaar-dashboard-api` | the dashboard backend: read-only statistics for the signed-in users of the dashboard |
 | `ghcr.io/alexrgb/kurzhaar-web` | the web edge (Caddy): hosts, TLS and routing for people, trackers and API clients |
 
 - **Tags:** every release has its full version (`0.1.0`); a stable release also moves `0.1` and `latest`, a release candidate (`0.2.0-rc.1`) moves nothing else. Pin the full version or the digest; the release notes list each digest.
 - **Notes:** the GitHub Release of each tag holds the changelog section, with "Operator action", the compatibility table and the upgrade order (schema, consumer, admin backend, then the collector), followed by the images and their digests.
 - **Where it came from:** `gh attestation verify oci://ghcr.io/alexrgb/kurzhaar-collector:0.1.0 --repo alexrgb/kurzhaar` checks that an image was built by this repository's release workflow. Each image also carries an SBOM and BuildKit provenance.
-- **In compose:** `KURZHAAR_VERSION` (default `dev`) names the collector, consumer, schema, admin, public API and web images. With `dev`, which is never published, compose builds them from source; with a release version, run `docker compose pull` once, then `up`. `0.1.0` and older have no public API image: with those versions, name the services you want instead of starting everything, or use `dev`.
+- **In compose:** `KURZHAAR_VERSION` (default `dev`) names the collector, consumer, schema, admin, public API, dashboard backend and web images. With `dev`, which is never published, compose builds them from source; with a release version, run `docker compose pull` once, then `up`. `0.1.0` and older have no public API image: with those versions, name the services you want instead of starting everything, or use `dev`.
 - Every Rust binary answers `--version`.
 - **The first release candidate is `platform@0.1.0-rc.1`.** After the first push of each image, a maintainer makes its GHCR package public and links it to the repository, once; for `kurzhaar-admin` and `kurzhaar-public-api` that is after the first release that contains them.
 
@@ -426,6 +437,7 @@ All ports bind to `127.0.0.1` by default. Set `BIND_ADDRESS=0.0.0.0` only behind
 | Admin backend | 8090 | `ADMIN_PORT` |
 | Collector | 8080 | `COLLECTOR_PORT` |
 | Public API | 8081 | `PUBLIC_API_PORT` |
+| Dashboard backend | 8091 | `DASHBOARD_API_PORT` |
 | Web edge | 80 and 443 | `KURZHAAR_HTTP_PORT`, `KURZHAAR_HTTPS_PORT` |
 | Postgres | 5432 | `POSTGRES_PORT` |
 | ClickHouse (minimal) | 8123 HTTP, 9000 native | `CH_HTTP_PORT`, `CH_NATIVE_PORT` |

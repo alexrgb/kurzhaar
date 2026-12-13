@@ -1,0 +1,9 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": ["$TURBO_DEFAULT$", "../../../contracts/golden/**", "../../../contracts/openapi/dashboard-api.json", "../../../schema/templates/queries/**", "../../admin/api/migrations/**"]
+    }
+  }
+}

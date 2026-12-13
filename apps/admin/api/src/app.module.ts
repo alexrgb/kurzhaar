@@ -15,7 +15,7 @@ import {
 import { APP_GUARD } from '@nestjs/core';
 import { ApiExcludeController } from '@nestjs/swagger';
 import pg from 'pg';
-import { AuthController, AuthGuard, CLOCK, CsrfGuard, Limiters, MeController, POOL, Public, SESSION_KEY, UsersController } from './auth.ts';
+import { AuthController, AuthGuard, CLOCK, COOKIE_DOMAIN, CsrfGuard, Limiters, MeController, POOL, Public, SESSION_KEY, UsersController } from './auth.ts';
 import type { AdminConfig } from './config.ts';
 import { Metrics } from './metrics.ts';
 import { SaltJobs } from './salts.ts';
@@ -95,6 +95,7 @@ export class AppModule {
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: CONFIG, useValue: config },
         { provide: SESSION_KEY, useValue: config.sessionKey },
+        { provide: COOKIE_DOMAIN, useValue: config.cookieDomain },
         Limiters,
         { provide: CLOCK, useValue: clock },
         { provide: Metrics, useValue: metrics },

@@ -52,12 +52,12 @@ http://:8088 {
 	file_server
 }
 
-# Its API. The dashboard backend is not built yet.
+# Its API. It needs the session cookie, so the cookie is kept.
 {$KURZHAAR_SCHEME}app-api.{$KURZHAAR_DOMAIN} {
 	import site_tls
 	import cors_from_the_web_apps
 	handle {
-		respond `{"error":"not_available"}` 503
+		reverse_proxy dashboard-api-upstream:8091
 	}
 }
 

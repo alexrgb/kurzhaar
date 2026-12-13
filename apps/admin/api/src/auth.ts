@@ -30,6 +30,8 @@ import { ACCESS_TTL_S, newRefreshToken, REFRESH_TTL_S, sha256hex, type SessionKe
 export const POOL = Symbol('pg.Pool');
 export const CLOCK = Symbol('Clock');
 export const SESSION_KEY = Symbol('SessionKey');
+/** The domain of the shared access cookie, or undefined for a host-only cookie. */
+export const COOKIE_DOMAIN = Symbol('CookieDomain');
 
 export const ROLES = ['viewer', 'admin', 'owner'] as const;
 export type Role = (typeof ROLES)[number];
@@ -39,7 +41,10 @@ const RANK: Record<Role, number> = { viewer: 0, admin: 1, owner: 2 };
 export const CSRF_HEADER = 'x-kurzhaar-csrf';
 const ACCESS_COOKIE = 'kz_access';
 const REFRESH_COOKIE = 'kz_refresh';
-const ACCESS_PATH = '/admin';
+// The access cookie is shared by the dashboard and the admin, so it is valid on every path and,
+// when KURZHAAR_ADMIN_COOKIE_DOMAIN is set, on every host of that domain (ADR-FW1N). The refresh
+// cookie is for the admin API only: host-only, on its own path.
+const ACCESS_PATH = '/';
 const REFRESH_PATH = '/admin/v1/auth';
 
 export interface User {
@@ -69,8 +74,9 @@ function cookies(req: Request): Map<string, string> {
   return out;
 }
 
-function cookie(name: string, value: string, path: string, maxAge: number): string {
-  return `${name}=${value}; Path=${path}; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Strict`;
+function cookie(name: string, value: string, path: string, maxAge: number, domain?: string): string {
+  const scope = domain ? `; Domain=${domain}` : '';
+  return `${name}=${value}; Path=${path}${scope}; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Strict`;
 }
 
 function str(body: unknown, key: string): string {
@@ -142,6 +148,7 @@ export class AuthController {
     @Inject(SESSION_KEY) private readonly key: SessionKey,
     @Inject(CLOCK) private readonly clock: () => number,
     @Inject(Limiters) private readonly limiters: Limiters,
+    @Inject(COOKIE_DOMAIN) private readonly cookieDomain: string | undefined,
   ) {}
 
   /** Issues an access token and a new refresh session, in the caller's transaction. */
@@ -154,7 +161,7 @@ export class AuthController {
       new Date(now + REFRESH_TTL_S * 1000),
     ]);
     res.setHeader('Set-Cookie', [
-      cookie(ACCESS_COOKIE, this.key.signAccess(user.id, user.role, Math.floor(now / 1000)), ACCESS_PATH, ACCESS_TTL_S),
+      cookie(ACCESS_COOKIE, this.key.signAccess(user.id, user.role, Math.floor(now / 1000)), ACCESS_PATH, ACCESS_TTL_S, this.cookieDomain),
       cookie(REFRESH_COOKIE, refresh, REFRESH_PATH, REFRESH_TTL_S),
     ]);
   }
@@ -243,7 +250,7 @@ export class AuthController {
         if (rows[0]) await audit(c, { actor: rows[0].user_id, action: 'user.sign_out', target: rows[0].user_id });
       });
     }
-    res.setHeader('Set-Cookie', [cookie(ACCESS_COOKIE, '', ACCESS_PATH, 0), cookie(REFRESH_COOKIE, '', REFRESH_PATH, 0)]);
+    res.setHeader('Set-Cookie', [cookie(ACCESS_COOKIE, '', ACCESS_PATH, 0, this.cookieDomain), cookie(REFRESH_COOKIE, '', REFRESH_PATH, 0)]);
   }
 }
 

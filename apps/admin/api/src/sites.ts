@@ -89,6 +89,7 @@ export class SitesController {
   }
 
   @Get()
+  @AtLeast('admin')
   @ApiOkResponse({ schema: { type: 'array', items: SITE } })
   async list(): Promise<Site[]> {
     const { rows } = await this.pool.query<Site>(`SELECT ${SITE_COLUMNS} FROM sites WHERE deleted_at IS NULL ORDER BY created_at, id`);
@@ -96,6 +97,7 @@ export class SitesController {
   }
 
   @Get(':id')
+  @AtLeast('admin')
   @ApiOkResponse({ schema: SITE })
   @ApiResponse({ status: 404, schema: ERROR })
   async get(@Param('id') id: string): Promise<Site> {
