@@ -89,6 +89,8 @@ One container, `web` (image `kurzhaar-web`, Caddy), listens on ports 80 and 443 
 | `collect.<domain>` | the collector; point the tracker's endpoint here |
 | `api.<domain>` | the public API |
 
+**In production** the six names need DNS records that point to your server. `deploy/terraform/dns` creates them in Cloudflare (unproxied, with a CAA record for Let's Encrypt), from Docker, with the token only in the environment; see `deploy/terraform/README.md`. Set `KURZHAAR_TLS=acme` and make ports 80 and 443 reachable.
+
 **Locally.** The default domain is `kurzhaar.localhost`: open `http://app.kurzhaar.localhost`, `http://collect.kurzhaar.localhost` and so on, with no port number. Browsers and current `curl` resolve every `.localhost` name to this machine, so nothing is installed or edited. If another program holds port 80 or 443, set `KURZHAAR_HTTP_PORT` or `KURZHAAR_HTTPS_PORT`; addresses then carry that port. A tool that does not resolve `.localhost` can use `curl --resolve` or send the `Host` header itself.
 
 `KURZHAAR_TLS` chooses the scheme:
