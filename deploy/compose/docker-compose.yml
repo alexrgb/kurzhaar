@@ -63,6 +63,10 @@ x-collector: &collector
       BIN: collector
   image: ghcr.io/alexrgb/kurzhaar-collector:${KURZHAAR_VERSION:-dev}
   restart: unless-stopped
+  # Whichever collector runs for the queue in use is reached by this name (the web edge).
+  networks:
+    default:
+      aliases: [collector-upstream]
   ports:
     - "${BIND_ADDRESS:-127.0.0.1}:${COLLECTOR_PORT:-8080}:8080"
   healthcheck:
@@ -75,6 +79,8 @@ x-collector: &collector
 x-collector-env: &collector-env
   KURZHAAR_COLLECTOR_LISTEN: 0.0.0.0:8080
   KURZHAAR_COLLECTOR_METRICS_LISTEN: 0.0.0.0:9090
+  # The web edge is on this network; its X-Forwarded-For is believed, nobody else's (ADR-EPS8).
+  KURZHAAR_COLLECTOR_TRUSTED_PROXIES: ${KURZHAAR_NETWORK_SUBNET:-172.29.88.0/24}
   # The login is a member of kurzhaar_collector only: it reads collector_site_keys and
   # collector_salts and nothing else (ADR-5F8M).
   KURZHAAR_COLLECTOR_POSTGRES_URL: postgres://kurzhaar_collector_login:${POSTGRES_COLLECTOR_PASSWORD:-kurzhaar_dev_collector}@postgres:5432/${POSTGRES_DB:-kurzhaar}
@@ -96,6 +102,9 @@ x-public-api: &public-api
       BIN: public-api
   image: ghcr.io/alexrgb/kurzhaar-public-api:${KURZHAAR_VERSION:-dev}
   restart: unless-stopped
+  networks:
+    default:
+      aliases: [public-api-upstream]
   ports:
     - "${BIND_ADDRESS:-127.0.0.1}:${PUBLIC_API_PORT:-8081}:8081"
   healthcheck:
@@ -106,6 +115,7 @@ x-public-api: &public-api
     start_period: 10s
 
 x-public-api-env: &public-api-env
+  KURZHAAR_PUBLIC_API_TRUSTED_PROXIES: ${KURZHAAR_NETWORK_SUBNET:-172.29.88.0/24}
   KURZHAAR_PUBLIC_API_POSTGRES_URL: postgres://kurzhaar_api_login:${POSTGRES_API_PASSWORD:-kurzhaar_dev_api}@postgres:5432/${POSTGRES_DB:-kurzhaar}
   KURZHAAR_PUBLIC_API_CLICKHOUSE_USER: kurzhaar_api_reader
   KURZHAAR_PUBLIC_API_CLICKHOUSE_PASSWORD: ${CLICKHOUSE_API_PASSWORD:-kurzhaar_dev_reader}
@@ -283,6 +293,31 @@ services:
       <<: *collector-env
       KURZHAAR_COLLECTOR_QUEUE: rabbitmq
       KURZHAAR_COLLECTOR_QUEUE_URL: amqp://${RABBITMQ_USER:-kurzhaar}:${RABBITMQ_PASSWORD:-kurzhaar_dev}@rabbitmq:5672/%2f
+
+  # ----------------------------------------------------------------- Web edge
+  # The one container that listens for people, trackers and API clients, on ports 80 and 443
+  # (ADR-EPS8). It chooses the service by host name: app., app-api., admin., admin-api.,
+  # collect. and api. under KURZHAAR_DOMAIN. The two web apps are placeholder pages until they
+  # are built. KURZHAAR_TLS: off (HTTP), internal (Caddy's own local authority), acme
+  # (Let's Encrypt, a real domain and ports 80 and 443).
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/web.Dockerfile
+    image: ghcr.io/alexrgb/kurzhaar-web:${KURZHAAR_VERSION:-dev}
+    profiles: [minimal, full]
+    restart: unless-stopped
+    environment:
+      KURZHAAR_DOMAIN: ${KURZHAAR_DOMAIN:-kurzhaar.localhost}
+      KURZHAAR_TLS: ${KURZHAAR_TLS:-off}
+      KURZHAAR_HTTP_PORT: ${KURZHAAR_HTTP_PORT:-80}
+      KURZHAAR_HTTPS_PORT: ${KURZHAAR_HTTPS_PORT:-443}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${KURZHAAR_HTTP_PORT:-80}:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${KURZHAAR_HTTPS_PORT:-443}:443"
+    volumes:
+      # Certificates, so that a restart does not ask Let's Encrypt again.
+      - caddy-data:/data
 
   # ------------------------------------------------- ClickHouse: minimal profile
   # One server, three databases (kurzhaar_raw, kurzhaar_api, kurzhaar_dashboard),
@@ -666,10 +701,18 @@ services:
   #
   # mcp:            # read-only MCP server
   # stream:         # public WebSocket stream of raw events
-  # admin-ui:       # admin web app
-  # dashboard:      # dashboard app
+  # (the admin web app and the dashboard are placeholder pages inside `web` for now)
+
+networks:
+  default:
+    ipam:
+      config:
+        # Fixed, so that the collector and the public API can trust the web edge's
+        # X-Forwarded-For. Change it if it collides with a network of yours.
+        - subnet: ${KURZHAAR_NETWORK_SUBNET:-172.29.88.0/24}
 
 volumes:
+  caddy-data:
   postgres-data:
   clickhouse-data:
   clickhouse-raw-data:

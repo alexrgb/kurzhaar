@@ -203,6 +203,20 @@ jobs:
         working-directory: deploy/compose
         run: COMPOSE_PROFILES=minimal docker compose logs --no-color --tail 200
 
+  web-edge:
+    # The web edge image against throwaway upstreams: hosts, cookies, CORS, TLS (REQ-WEB-G7M4).
+    name: Web edge (Caddy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the image
+        run: docker build -f deploy/docker/web.Dockerfile -t kurzhaar-web:edge-test .
+      - name: Test it
+        run: node --test deploy/web/edge.test.mts
+
   images:
     # Every image of deploy/images.json, built for amd64 and started once (REQ-RELEASE-XDHQ,
     # ADR-131K). Pushes nothing; arm64 is built on release only.
