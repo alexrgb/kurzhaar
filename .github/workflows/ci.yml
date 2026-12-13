@@ -230,6 +230,26 @@ jobs:
       - name: Test it
         run: node --test deploy/web/edge.test.mts
 
+  terraform:
+    # The DNS module: formatting, validation and a plan against a mock provider, in the pinned
+    # image, with no token and never an apply (REQ-RELEASE-3WHM).
+    name: Terraform (DNS module)
+    runs-on: ubuntu-latest
+    env:
+      TERRAFORM: hashicorp/terraform:1.17.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: No credentials in the module
+        run: ./deploy/terraform/check.sh
+      - name: Format
+        run: docker run --rm -v "$PWD/deploy/terraform/dns:/work" -w /work "$TERRAFORM" fmt -check -recursive
+      - name: Initialise
+        run: docker run --rm -v "$PWD/deploy/terraform/dns:/work" -w /work "$TERRAFORM" init -backend=false -input=false
+      - name: Validate
+        run: docker run --rm -v "$PWD/deploy/terraform/dns:/work" -w /work "$TERRAFORM" validate
+      - name: Plan against a mock provider
+        run: docker run --rm -v "$PWD/deploy/terraform/dns:/work" -w /work "$TERRAFORM" test
+
   images:
     # Every image of deploy/images.json, built for amd64 and started once (REQ-RELEASE-XDHQ,
     # ADR-131K). Pushes nothing; arm64 is built on release only.

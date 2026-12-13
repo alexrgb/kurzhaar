@@ -1,0 +1,8 @@
+# State and plans can hold secrets and are never committed (ADR-EPS8).
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.auto.tfvars
+terraform.tfvars
