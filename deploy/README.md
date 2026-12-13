@@ -1,6 +1,6 @@
 # deploy
 
-Docker Compose stack for local development and self-hosting. It contains the infrastructure (ClickHouse, Postgres, queue), the one-shot schema migrations, the **admin backend**, the **collector**, the **public API** and the **consumers** (one per sink). The mcp, stream, admin web app and dashboard are not implemented as services yet; placeholders are commented out at the bottom of `compose/docker-compose.yml`.
+Docker Compose stack for local development and self-hosting. It contains the infrastructure (ClickHouse, Postgres, queue), the one-shot schema migrations, the **admin backend**, the **collector**, the **public API** and the **consumers** (one per sink). The mcp, stream and admin web app are not implemented as services yet; placeholders are commented out at the bottom of `compose/docker-compose.yml`.
 
 Layout: `compose/` (compose file, `.env.example`, ClickHouse config, Postgres logins, smoke test), `docker/` (Dockerfiles for the Rust services, the admin backend and the schema tool), `proxy/` (reverse proxy, later).
 
@@ -82,7 +82,7 @@ One container, `web` (image `kurzhaar-web`, Caddy), listens on ports 80 and 443 
 
 | Host | Goes to |
 | --- | --- |
-| `app.<domain>` | the dashboard web app (a placeholder page until it is built) |
+| `app.<domain>` | the dashboard web app (static files built into the `kurzhaar-web` image) |
 | `app-api.<domain>` | the dashboard backend |
 | `admin.<domain>` | the admin web app (a placeholder page until it is built) |
 | `admin-api.<domain>` | the admin backend |

@@ -156,7 +156,7 @@ function viaWeb(host: string, path: string, headers: Record<string, string> = {}
 
 // verifies: REQ-WEB-G7M4.S1 (the six hosts reach their services through the web edge in compose)
 test('the web edge reaches every service by its host name', async () => {
-  assert.match((await viaWeb('app', '/')).body, /dashboard/);
+  assert.match((await viaWeb('app', '/')).body, /<title>Kurzhaar<\/title>/);
   assert.match((await viaWeb('admin', '/users')).body, /admin/);
   // The dashboard backend refuses a request without a session.
   assert.equal((await viaWeb('app-api', '/dashboard/v1/sites')).status, 401);
