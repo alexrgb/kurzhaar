@@ -129,10 +129,10 @@ test('revoking a key', { skip }, () =>
     assert.ok(entry.at instanceof Date);
   }));
 
-test('viewers see keys, admins issue and revoke them', { skip }, () =>
+test('viewers have no access to keys, admins issue and revoke them', { skip }, () =>
   withRig(async (r) => {
     const viewer = await addUser(r, 'viewer');
-    assert.equal((await viewer.req('GET', '/admin/v1/api-keys')).status, 200);
+    assert.equal((await viewer.req('GET', '/admin/v1/api-keys')).status, 403);
     assert.equal((await issue(viewer, {})).status, 403);
     const admin = await addUser(r, 'admin', 'admin@example.com');
     const created = (await (await issue(admin, {})).json()) as KeyBody;

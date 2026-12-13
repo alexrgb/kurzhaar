@@ -128,6 +128,31 @@ x-clickhouse-reader: &clickhouse-reader
     CLICKHOUSE_USER: ${CLICKHOUSE_USER:-kurzhaar}
     CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-kurzhaar_dev}
     READER_PASSWORD: ${CLICKHOUSE_API_PASSWORD:-kurzhaar_dev_reader}
+    DASHBOARD_READER_PASSWORD: ${CLICKHOUSE_DASHBOARD_PASSWORD:-kurzhaar_dev_dashboard_reader}
+
+x-dashboard-api: &dashboard-api
+  build:
+    context: ../..
+    dockerfile: deploy/docker/dashboard-api.Dockerfile
+  image: ghcr.io/alexrgb/kurzhaar-dashboard-api:${KURZHAAR_VERSION:-dev}
+  restart: unless-stopped
+  # The web edge reaches it by this name, whichever ClickHouse layout runs.
+  networks:
+    default:
+      aliases: [dashboard-api-upstream]
+  ports:
+    - "${BIND_ADDRESS:-127.0.0.1}:${DASHBOARD_API_PORT:-8091}:8091"
+
+x-dashboard-api-env: &dashboard-api-env
+  KURZHAAR_DASHBOARD_LISTEN: 0.0.0.0:8091
+  # The login is a member of kurzhaar_dashboard only: it reads the view service_sites (ADR-FW1N).
+  KURZHAAR_DASHBOARD_POSTGRES_URL: postgres://kurzhaar_dashboard_login:${POSTGRES_DASHBOARD_PASSWORD:-kurzhaar_dev_dashboard}@postgres:5432/${POSTGRES_DB:-kurzhaar}
+  KURZHAAR_DASHBOARD_CLICKHOUSE_USER: kurzhaar_dashboard_reader
+  KURZHAAR_DASHBOARD_CLICKHOUSE_PASSWORD: ${CLICKHOUSE_DASHBOARD_PASSWORD:-kurzhaar_dev_dashboard_reader}
+  # Verifies the sign-in sessions; it cannot make one. `docker compose run --rm admin
+  # session-public-key` prints it for your KURZHAAR_ADMIN_SESSION_KEY. The default belongs to the
+  # all-zero development key.
+  KURZHAAR_DASHBOARD_SESSION_PUBLIC_KEY: ${KURZHAAR_SESSION_PUBLIC_KEY:-3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29}
 
 x-schema: &schema
   build:
@@ -186,12 +211,13 @@ services:
       ADMIN_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-kurzhaar_dev_admin}
       COLLECTOR_PASSWORD: ${POSTGRES_COLLECTOR_PASSWORD:-kurzhaar_dev_collector}
       API_PASSWORD: ${POSTGRES_API_PASSWORD:-kurzhaar_dev_api}
+      DASHBOARD_PASSWORD: ${POSTGRES_DASHBOARD_PASSWORD:-kurzhaar_dev_dashboard}
     volumes:
       - ./postgres/logins.sql:/logins.sql:ro
     entrypoint:
       - sh
       - -c
-      - psql -v ON_ERROR_STOP=1 -q -v admin_password="$$ADMIN_PASSWORD" -v collector_password="$$COLLECTOR_PASSWORD" -v api_password="$$API_PASSWORD" -f /logins.sql
+      - psql -v ON_ERROR_STOP=1 -q -v admin_password="$$ADMIN_PASSWORD" -v collector_password="$$COLLECTOR_PASSWORD" -v api_password="$$API_PASSWORD" -v dashboard_password="$$DASHBOARD_PASSWORD" -f /logins.sql
 
   admin:
     <<: *admin
@@ -203,6 +229,8 @@ services:
       # 64 hex characters (openssl rand -hex 32). It signs the sign-in sessions.
       KURZHAAR_ADMIN_SESSION_KEY: ${KURZHAAR_ADMIN_SESSION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
       KURZHAAR_ADMIN_LISTEN: 0.0.0.0:8090
+      # The access cookie is shared by the dashboard and the admin on every host of the domain.
+      KURZHAAR_ADMIN_COOKIE_DOMAIN: .${KURZHAAR_DOMAIN:-kurzhaar.localhost}
       KURZHAAR_ADMIN_METRICS_LISTEN: 0.0.0.0:9091
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${ADMIN_PORT:-8090}:8090"
@@ -229,6 +257,40 @@ services:
       <<: *public-api-env
       KURZHAAR_PUBLIC_API_CLICKHOUSE_URL: http://clickhouse-api:8123
 
+  # ------------------------------------------------------------ Dashboard API
+  # Read-only statistics for the signed-in users of the dashboard, on port 8091 (ADR-FW1N).
+  dashboard-api:
+    <<: *dashboard-api
+    profiles: [minimal]
+    healthcheck:
+      test: ["CMD", "node", "dist/src/cli.js", "healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    depends_on:
+      postgres-logins: { condition: service_completed_successfully }
+      clickhouse-reader: { condition: service_completed_successfully }
+    environment:
+      <<: *dashboard-api-env
+      KURZHAAR_DASHBOARD_CLICKHOUSE_URL: http://clickhouse:8123
+
+  dashboard-api-full:
+    <<: *dashboard-api
+    profiles: [full]
+    healthcheck:
+      test: ["CMD", "node", "dist/src/cli.js", "healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    depends_on:
+      postgres-logins: { condition: service_completed_successfully }
+      clickhouse-reader-full: { condition: service_completed_successfully }
+    environment:
+      <<: *dashboard-api-env
+      KURZHAAR_DASHBOARD_CLICKHOUSE_URL: http://clickhouse-dashboard:8123
+
   clickhouse-reader:
     <<: *clickhouse-reader
     profiles: [minimal]
@@ -243,6 +305,9 @@ services:
         run "CREATE USER IF NOT EXISTS kurzhaar_api_reader"
         run "ALTER USER kurzhaar_api_reader IDENTIFIED WITH sha256_password BY '$$READER_PASSWORD'"
         run "GRANT SELECT ON kurzhaar_api.* TO kurzhaar_api_reader"
+        run "CREATE USER IF NOT EXISTS kurzhaar_dashboard_reader"
+        run "ALTER USER kurzhaar_dashboard_reader IDENTIFIED WITH sha256_password BY '$$DASHBOARD_READER_PASSWORD'"
+        run "GRANT SELECT ON kurzhaar_dashboard.* TO kurzhaar_dashboard_reader"
 
   clickhouse-reader-full:
     <<: *clickhouse-reader
@@ -258,6 +323,11 @@ services:
         run "CREATE USER IF NOT EXISTS kurzhaar_api_reader"
         run "ALTER USER kurzhaar_api_reader IDENTIFIED WITH sha256_password BY '$$READER_PASSWORD'"
         run "GRANT SELECT ON kurzhaar_api.* TO kurzhaar_api_reader"
+        # The dashboard database is on a server of its own.
+        runDashboard() { clickhouse-client --host clickhouse-dashboard --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --query "$$1"; }
+        runDashboard "CREATE USER IF NOT EXISTS kurzhaar_dashboard_reader"
+        runDashboard "ALTER USER kurzhaar_dashboard_reader IDENTIFIED WITH sha256_password BY '$$DASHBOARD_READER_PASSWORD'"
+        runDashboard "GRANT SELECT ON kurzhaar_dashboard.* TO kurzhaar_dashboard_reader"
 
   # ---------------------------------------------------------------- Collector
   # Reads its sites, keys and salts from Postgres and hears changes at once (ADR-5F8M).

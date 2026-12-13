@@ -6,6 +6,7 @@ import { inTransaction } from './db.ts';
 import { ConfigError, loadConfig, required } from './config.ts';
 import { migrate, MigrationError } from './migrate.ts';
 import { buildDocument, render } from './openapi.ts';
+import { SessionKey } from './tokens.ts';
 
 const usage = `usage:
   kurzhaar-admin migrate    apply the Postgres migrations (KURZHAAR_ADMIN_MIGRATE_DATABASE_URL)
@@ -14,6 +15,9 @@ const usage = `usage:
   kurzhaar-admin create-owner --email ADDRESS
                             create an owner; the password is read from standard input
                             (KURZHAAR_ADMIN_DATABASE_URL)
+  kurzhaar-admin session-public-key
+                            print the public key of the session key (KURZHAAR_ADMIN_SESSION_KEY), for the
+                            dashboard backend's KURZHAAR_DASHBOARD_SESSION_PUBLIC_KEY
   kurzhaar-admin openapi    print the OpenAPI document of the admin API
   kurzhaar-admin healthcheck
                             exit 0 when the service on this host is ready (KURZHAAR_ADMIN_LISTEN)`;
@@ -61,6 +65,10 @@ try {
     const port = (process.env.KURZHAAR_ADMIN_LISTEN ?? '0.0.0.0:8090').split(':').pop();
     const res = await fetch(`http://127.0.0.1:${port}/readyz`, { signal: AbortSignal.timeout(3000) }).catch(() => undefined);
     process.exit(res?.ok ? 0 : 1);
+  } else if (cmd === 'session-public-key') {
+    // Only the public half: 64 hex characters. The seed itself is never printed.
+    const key = SessionKey.fromHex('KURZHAAR_ADMIN_SESSION_KEY', required(process.env, 'KURZHAAR_ADMIN_SESSION_KEY').expose());
+    console.log(key.publicKeyHex());
   } else if (cmd === 'openapi') {
     process.stdout.write(render(await buildDocument()));
   } else if (cmd === 'serve') {

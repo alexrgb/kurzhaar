@@ -72,6 +72,7 @@ export class ApiKeysController {
   // spec: REQ-AUTH-SBHM
   /** Lists show the prefix only; the key itself is never read back. */
   @Get()
+  @AtLeast('admin')
   @ApiOkResponse({ schema: { type: 'array', items: API_KEY } })
   async list(): Promise<ApiKey[]> {
     const { rows } = await this.pool.query<ApiKey>(`SELECT ${COLUMNS} FROM api_keys ORDER BY created_at, id`);

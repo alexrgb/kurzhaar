@@ -57,7 +57,7 @@ export function runCli(args: string[], env: Record<string, string>, input: strin
 }
 
 /** A migrated database, an owner made with the command, and the service with a controlled clock. */
-export async function withRig(f: (r: Rig) => Promise<void>): Promise<void> {
+export async function withRig(f: (r: Rig) => Promise<void>, env: Record<string, string> = {}): Promise<void> {
   const db = await createDb();
   const m = await connect(db.migrateUrl);
   await migrate(m);
@@ -72,7 +72,7 @@ export async function withRig(f: (r: Rig) => Promise<void>): Promise<void> {
   process.stdout.write = ((chunk: unknown, ...rest: unknown[]) => (output.push(String(chunk)), write.out(chunk as string, ...(rest as []))));
   process.stderr.write = ((chunk: unknown, ...rest: unknown[]) => (output.push(String(chunk)), write.err(chunk as string, ...(rest as []))));
   const config = {
-    ...loadConfig({ KURZHAAR_ADMIN_DATABASE_URL: url, KURZHAAR_ADMIN_SESSION_KEY: KEY }),
+    ...loadConfig({ KURZHAAR_ADMIN_DATABASE_URL: url, KURZHAAR_ADMIN_SESSION_KEY: KEY, ...env }),
     listen: { host: '127.0.0.1', port: 0 },
     metricsListen: { host: '127.0.0.1', port: 0 },
   };

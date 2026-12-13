@@ -4,7 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDb, connect, skip } from './db.ts';
 import { migrate } from '../src/migrate.ts';
-import { addUser, auditActions, owner, OWNER_PW, runCli, withRig } from './rig.ts';
+import { addUser, auditActions, KEY, owner, OWNER_PW, runCli, withRig } from './rig.ts';
+import { loadConfig } from '../src/config.ts';
+import { SessionKey } from '../src/tokens.ts';
 
 // verifies: REQ-ADMIN-0FJJ.S1 (the command creates an owner, audited as system, password not printed)
 test('create-owner makes an owner and records it', { skip }, () =>
@@ -73,7 +75,7 @@ test('an expired access token is refreshed', { skip }, () =>
   withRig(async (r) => {
     const b = await owner(r);
     const cookie = (await b.signIn('owner@example.com', OWNER_PW)).headers.getSetCookie().join('\n');
-    assert.match(cookie, /kz_access=[^;]+; Path=\/admin; Max-Age=900; HttpOnly; Secure; SameSite=Strict/);
+    assert.match(cookie, /kz_access=[^;]+; Path=\/; Max-Age=900; HttpOnly; Secure; SameSite=Strict/);
     assert.match(cookie, /kz_refresh=[^;]+; Path=\/admin\/v1\/auth; Max-Age=604800; HttpOnly; Secure; SameSite=Strict/);
     r.now.ms += 15 * 60_000 + 1000;
     assert.equal((await b.req('GET', '/admin/v1/me')).status, 401);
@@ -198,3 +200,43 @@ test('audit entries and logs hold no secrets', { skip }, () =>
       assert.ok(!text.includes(secret), `a secret leaked: ${secret.slice(0, 6)}…`);
     }
   }));
+
+// verifies: REQ-WEB-BP8X.S4 (one access cookie for both apps: on the whole domain, on every path; the refresh cookie stays on the admin API)
+test('with a cookie domain the access cookie is shared and the refresh cookie is not', { skip }, () =>
+  withRig(
+    async (r) => {
+      const b = r.browser();
+      const res = await b.signIn('owner@example.com', OWNER_PW);
+      const set = res.headers.getSetCookie();
+      const access = set.find((c) => c.startsWith('kz_access='))!;
+      const refresh = set.find((c) => c.startsWith('kz_refresh='))!;
+      assert.match(access, /; Path=\/; Domain=\.kurzhaar\.localhost; Max-Age=900; HttpOnly; Secure; SameSite=Strict$/);
+      assert.doesNotMatch(refresh, /Domain=/);
+      assert.match(refresh, /; Path=\/admin\/v1\/auth;/);
+      const out = (await b.req('POST', '/admin/v1/auth/sign-out')).headers.getSetCookie();
+      assert.match(out.find((c) => c.startsWith('kz_access='))!, /Domain=\.kurzhaar\.localhost; Max-Age=0/);
+    },
+    { KURZHAAR_ADMIN_COOKIE_DOMAIN: '.kurzhaar.localhost' },
+  ));
+
+test('a cookie domain must be a plain lowercase domain', () => {
+  const base = { KURZHAAR_ADMIN_DATABASE_URL: 'postgres://u@h/d', KURZHAAR_ADMIN_SESSION_KEY: KEY };
+  assert.equal(loadConfig({ ...base, KURZHAAR_ADMIN_COOKIE_DOMAIN: '.example.org' }).cookieDomain, '.example.org');
+  assert.equal(loadConfig(base).cookieDomain, undefined);
+  for (const bad of ['example.org; Path=/', 'Example.org', 'localhost', 'a b.example.org', '.']) {
+    assert.throws(() => loadConfig({ ...base, KURZHAAR_ADMIN_COOKIE_DOMAIN: bad }), /KURZHAAR_ADMIN_COOKIE_DOMAIN/, bad);
+  }
+});
+
+// verifies: REQ-DASHBOARD-1GGW.S3 (the command prints the public key and never the seed)
+test('session-public-key prints the public half only', async () => {
+  const r = await runCli(['session-public-key'], { KURZHAAR_ADMIN_SESSION_KEY: KEY }, '');
+  assert.equal(r.code, 0, r.out);
+  const printed = r.out.trim();
+  assert.match(printed, /^[0-9a-f]{64}$/);
+  assert.equal(printed, SessionKey.fromHex('k', KEY).publicKeyHex());
+  assert.ok(!r.out.includes(KEY));
+  const bad = await runCli(['session-public-key'], { KURZHAAR_ADMIN_SESSION_KEY: 'nope' }, '');
+  assert.notEqual(bad.code, 0);
+  assert.ok(!bad.out.includes('nope'));
+});

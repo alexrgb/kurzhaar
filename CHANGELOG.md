@@ -13,12 +13,20 @@ A release candidate (`platform@0.2.0-rc.1`, with `0.2.0-rc.1` in `Cargo.toml`) u
 
 ### Added
 
-- Web edge (ADR-FW1N, ADR-EPS8): the new image `kurzhaar-web` (Caddy) and the compose service `web` serve six hosts under `KURZHAAR_DOMAIN` on ports 80 and 443: `app.`, `app-api.`, `admin.`, `admin-api.`, `collect.` and `api.`. The default domain is `kurzhaar.localhost`, which needs no DNS. `KURZHAAR_TLS` is `off`, `internal` or `acme`. The admin API is reachable on `admin-api.`, the collector on `collect.`, the public API on `api.`; the two web apps are placeholder pages and `app-api.` answers 503 until they are built.
+- Web edge (ADR-FW1N, ADR-EPS8): the new image `kurzhaar-web` (Caddy) and the compose service `web` serve six hosts under `KURZHAAR_DOMAIN` on ports 80 and 443: `app.`, `app-api.`, `admin.`, `admin-api.`, `collect.` and `api.`. The default domain is `kurzhaar.localhost`, which needs no DNS. `KURZHAAR_TLS` is `off`, `internal` or `acme`. The admin API is reachable on `admin-api.`, the collector on `collect.`, the public API on `api.`; the two web apps are placeholder pages until they are built.
+- Dashboard backend (ADR-FW1N): the new image `kurzhaar-dashboard-api` and the compose service `dashboard-api` serve the sites, their statistics and the freshness of their data to the signed-in users of the dashboard, under `/dashboard/v1` (`app-api.` on the web edge, port 8091 directly). The numbers are those of the public API. It is described in `contracts/openapi/dashboard-api.json`. The admin backend sets the access cookie on every path and, with `KURZHAAR_ADMIN_COOKIE_DOMAIN`, on every host of the domain, and prints the key that verifies it with `kurzhaar-admin session-public-key`.
+
+### Changed
+
+- The admin API's `GET` routes for sites and API keys now need the `admin` role; a `viewer` can no longer list them (REQ-ADMIN-AQKQ). A viewer's session is for the dashboard.
 
 ### Operator action
 
 - Compose: ports 80 and 443 on `BIND_ADDRESS` must be free (or set `KURZHAAR_HTTP_PORT` and `KURZHAAR_HTTPS_PORT`). Compose now fixes its network to `172.29.88.0/24` (`KURZHAAR_NETWORK_SUBNET`) so that the collector and the public API trust the web edge's `X-Forwarded-For`; change it if it collides with a network of yours.
-- Without compose nothing changes; the web edge is optional.
+- Run the admin image's `migrate`: migration `0003_dashboard_role.sql` adds the role `kurzhaar_dashboard`.
+- Compose: set `POSTGRES_DASHBOARD_PASSWORD`, `CLICKHOUSE_DASHBOARD_PASSWORD` and `KURZHAAR_SESSION_PUBLIC_KEY` (the output of `docker compose run --rm admin session-public-key`, again whenever `KURZHAAR_ADMIN_SESSION_KEY` changes) in `.env`; port 8091 must be free (`DASHBOARD_API_PORT`).
+- Without compose, to run the dashboard backend: create a Postgres login in `kurzhaar_dashboard` and a ClickHouse user with `SELECT` on the dashboard database only; set `KURZHAAR_ADMIN_COOKIE_DOMAIN` on the admin backend (for example `.example.org`) so that one sign-in serves both apps.
+- If anything used a `viewer` account to read sites or API keys through the admin API, give it the `admin` role.
 
 ## 0.2.0 - 2026-12-11
 

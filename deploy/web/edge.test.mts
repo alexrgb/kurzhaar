@@ -23,7 +23,7 @@ function docker(args: string[]): string {
 // request it received.
 const echo = `
 const http = require('http');
-for (const port of [8090, 8080, 8081]) {
+for (const port of [8090, 8080, 8081, 8091]) {
   http.createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ port, method: req.method, url: req.url, headers: req.headers }));
@@ -75,7 +75,7 @@ let secure: { name: string; http: number; https: number };
 before(async () => {
   docker(['network', 'create', NETWORK]);
   const name = `kz-edge-up-${suffix}`;
-  docker(['run', '-d', '--name', name, '--network', NETWORK, '--network-alias', 'admin', '--network-alias', 'collector-upstream', '--network-alias', 'public-api-upstream', 'node:24-alpine', 'node', '-e', echo]);
+  docker(['run', '-d', '--name', name, '--network', NETWORK, '--network-alias', 'admin', '--network-alias', 'collector-upstream', '--network-alias', 'public-api-upstream', '--network-alias', 'dashboard-api-upstream', 'node:24-alpine', 'node', '-e', echo]);
   containers.push(name);
   plain = startEdge({});
   secure = startEdge({ KURZHAAR_TLS: 'internal', KURZHAAR_DOMAIN: 'kurzhaar.localhost' });
@@ -102,8 +102,11 @@ test('each of the six hosts reaches its own service', async () => {
   assert.equal(admin.status, 200);
   assert.match(admin.body, /admin web app/);
 
-  const appApi = await request(plain.http, 'app-api.kurzhaar.localhost', '/dashboard/v1/sites');
-  assert.equal(appApi.status, 503);
+  const appApi = await request(plain.http, 'app-api.kurzhaar.localhost', '/dashboard/v1/sites', { cookie: 'kz_access=t' });
+  assert.equal(appApi.json.port, 8091);
+  assert.equal(appApi.json.url, '/dashboard/v1/sites');
+  // The dashboard backend is the one that checks the cookie, so it must arrive.
+  assert.equal(appApi.json.headers.cookie, 'kz_access=t');
 
   const adminApi = await request(plain.http, 'admin-api.kurzhaar.localhost', '/admin/v1/me');
   assert.equal(adminApi.json.port, 8090);

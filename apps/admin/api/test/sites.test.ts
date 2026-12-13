@@ -157,13 +157,14 @@ test('site keys are unique and URL-safe', { skip }, () =>
   }));
 
 // verifies: REQ-ADMIN-AQKQ.S1 (a viewer cannot create, change or delete a site or a key)
-test('a viewer reads sites and changes nothing', { skip }, () =>
+test('a viewer reads and changes nothing in the admin part', { skip }, () =>
   withRig(async (r) => {
     const site = await create(await owner(r));
     const viewer = await addUser(r, 'viewer');
-    assert.equal((await viewer.req('GET', '/admin/v1/sites')).status, 200);
-    assert.equal((await viewer.req('GET', `/admin/v1/sites/${site.id}`)).status, 200);
+    assert.equal((await viewer.req('GET', '/admin/v1/me')).status, 200);
     for (const [method, path, body] of [
+      ['GET', '/admin/v1/sites', undefined],
+      ['GET', `/admin/v1/sites/${site.id}`, undefined],
       ['POST', '/admin/v1/sites', { name: 'X' }],
       ['PATCH', `/admin/v1/sites/${site.id}`, { enabled: false }],
       ['DELETE', `/admin/v1/sites/${site.id}`, undefined],

@@ -65,8 +65,19 @@ export interface AdminConfig {
   metricsListen: Listen;
   /** Signs session tokens (Ed25519 seed). */
   sessionKey: SessionKey;
+  /** Domain of the shared access cookie, such as `.example.org`; unset for a host-only cookie. */
+  cookieDomain: string | undefined;
   /** How often the salt jobs run, in milliseconds. */
   saltIntervalMs: number;
+}
+
+/** A domain such as `.kurzhaar.localhost`: lowercase labels, nothing that could end the cookie header. */
+function cookieDomain(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  if (!/^\.?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(value)) {
+    throw new ConfigError('KURZHAAR_ADMIN_COOKIE_DOMAIN must be a lowercase domain such as .example.org');
+  }
+  return value;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AdminConfig {
@@ -75,6 +86,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AdminConfig {
     listen: parseListen('KURZHAAR_ADMIN_LISTEN', env.KURZHAAR_ADMIN_LISTEN ?? '0.0.0.0:8090'),
     metricsListen: parseListen('KURZHAAR_ADMIN_METRICS_LISTEN', env.KURZHAAR_ADMIN_METRICS_LISTEN ?? '0.0.0.0:9091'),
     sessionKey: SessionKey.fromHex('KURZHAAR_ADMIN_SESSION_KEY', required(env, 'KURZHAAR_ADMIN_SESSION_KEY').expose()),
+    cookieDomain: cookieDomain(env.KURZHAAR_ADMIN_COOKIE_DOMAIN),
     saltIntervalMs: 60_000,
   };
 }
