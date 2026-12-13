@@ -8,3 +8,5 @@
 .build
 deploy/compose/.env
 docs
+**/.next
+apps/dashboard/web/out

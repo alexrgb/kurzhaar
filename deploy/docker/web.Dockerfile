@@ -1,11 +1,21 @@
 # The web edge (ADR-FW1N, ADR-EPS8): Caddy, the only container that listens for people, the
 # collector's callers and API clients. The build context is the repository root.
 #   docker build -f deploy/docker/web.Dockerfile .
+FROM node:24-alpine AS dashboard
+RUN corepack enable
+WORKDIR /src
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/dashboard/web ./apps/dashboard/web
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile --filter @kurzhaar/dashboard-web \
+ && pnpm --filter @kurzhaar/dashboard-web run build
+
 FROM caddy:2.10-alpine
 COPY deploy/web/Caddyfile /etc/caddy/Caddyfile
 COPY deploy/web/entrypoint.sh /usr/local/bin/kurzhaar-web
-# The two web apps are copied here when they exist; until then each shows a plain notice.
-COPY deploy/web/placeholder/app /srv/app
+# The dashboard is static files. The admin app is copied here when it exists; until then it
+# shows a plain notice.
+COPY --from=dashboard /src/apps/dashboard/web/out /srv/app
 COPY deploy/web/placeholder/admin /srv/admin
 RUN chmod 0555 /usr/local/bin/kurzhaar-web
 EXPOSE 80 443

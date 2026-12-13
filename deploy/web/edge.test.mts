@@ -93,10 +93,10 @@ after(() => {
 test('each of the six hosts reaches its own service', async () => {
   const app = await request(plain.http, 'app.kurzhaar.localhost');
   assert.equal(app.status, 200);
-  assert.match(app.body, /dashboard/);
+  assert.match(app.body, /<title>Kurzhaar<\/title>/);
   const reload = await request(plain.http, 'app.kurzhaar.localhost', '/sites/42/pages');
   assert.equal(reload.status, 200);
-  assert.match(reload.body, /dashboard/);
+  assert.match(reload.body, /<title>Kurzhaar<\/title>/);
 
   const admin = await request(plain.http, 'admin.kurzhaar.localhost', '/users');
   assert.equal(admin.status, 200);
