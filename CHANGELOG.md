@@ -9,7 +9,9 @@ A pull request that changes behaviour adds its line under **Unreleased**. The re
 
 A release candidate (`platform@0.2.0-rc.1`, with `0.2.0-rc.1` in `Cargo.toml`) uses the section of its final version. While candidates are out the heading is `## 0.1.0 (release candidate)` and fixes add their lines there; the final release replaces it with the date.
 
-## Unreleased
+## 0.3.0 (release candidate)
+
+The dashboard and the admin in the browser: the web edge, the dashboard backend and two web apps, each on its own host under one domain.
 
 ### Added
 
@@ -29,6 +31,19 @@ A release candidate (`platform@0.2.0-rc.1`, with `0.2.0-rc.1` in `Cargo.toml`) u
 - Compose: set `POSTGRES_DASHBOARD_PASSWORD`, `CLICKHOUSE_DASHBOARD_PASSWORD` and `KURZHAAR_SESSION_PUBLIC_KEY` (the output of `docker compose run --rm admin session-public-key`, again whenever `KURZHAAR_ADMIN_SESSION_KEY` changes) in `.env`; port 8091 must be free (`DASHBOARD_API_PORT`).
 - Without compose, to run the dashboard backend: create a Postgres login in `kurzhaar_dashboard` and a ClickHouse user with `SELECT` on the dashboard database only; set `KURZHAAR_ADMIN_COOKIE_DOMAIN` on the admin backend (for example `.example.org`) so that one sign-in serves both apps.
 - If anything used a `viewer` account to read sites or API keys through the admin API, give it the `admin` role.
+
+### Compatibility
+
+| Contract | Version |
+| --- | --- |
+| Wire format accepted by the collector | v1, revisions 1.0 to 1.4 |
+| Queue envelope written by the collector | 1 |
+| Queue envelope read by the consumer | 1 |
+| ClickHouse schema | the SQL templates of this release, applied by the schema image's `migrate` (tables unchanged since 0.1.0; one new read-only query template) |
+| Postgres schema | the migrations of this release, applied by the admin image's `migrate` (adds `0003_dashboard_role.sql`) |
+| HTTP API | `/v1` (collector), `/admin/v1` (admin backend), `/v1` (public API), `/dashboard/v1` (dashboard backend, new) |
+
+Upgrade order: schema, consumer, admin backend (`migrate`, then `serve`), collector, public API, dashboard backend, then the web edge.
 
 ## 0.2.0 - 2026-12-11
 
