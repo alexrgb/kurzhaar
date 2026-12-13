@@ -1,10 +1,4 @@
-export type Role = 'viewer' | 'admin' | 'owner';
-
-export interface Me {
-  id: string;
-  email: string;
-  role: Role;
-}
+export type { Me, Role } from '@kurzhaar/web-shared/session';
 
 export interface Site {
   id: string;

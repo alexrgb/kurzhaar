@@ -1,9 +1,9 @@
 // spec: REQ-WEB-BP8X
 'use client';
 import { useState } from 'react';
-import type { Api } from '../lib/api.ts';
+import type { Session } from './session.ts';
 
-export function SignIn({ api, onDone }: { api: Api; onDone: () => void }) {
+export function SignIn({ session, onDone }: { session: Session; onDone: () => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState<string>();
@@ -14,7 +14,7 @@ export function SignIn({ api, onDone }: { api: Api; onDone: () => void }) {
     setBusy(true);
     setMessage(undefined);
     try {
-      const result = await api.signIn(email, password);
+      const result = await session.signIn(email, password);
       if (result === 'ok') return onDone();
       setMessage(result === 'throttled' ? 'Too many attempts. Wait a minute and try again.' : 'The email or the password is wrong.');
     } catch {

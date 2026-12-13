@@ -367,8 +367,8 @@ services:
   # ----------------------------------------------------------------- Web edge
   # The one container that listens for people, trackers and API clients, on ports 80 and 443
   # (ADR-EPS8). It chooses the service by host name: app., app-api., admin., admin-api.,
-  # collect. and api. under KURZHAAR_DOMAIN. The two web apps are placeholder pages until they
-  # are built. KURZHAAR_TLS: off (HTTP), internal (Caddy's own local authority), acme
+  # collect. and api. under KURZHAAR_DOMAIN. The two web apps are static files built
+  # into the image. KURZHAAR_TLS: off (HTTP), internal (Caddy's own local authority), acme
   # (Let's Encrypt, a real domain and ports 80 and 443).
   web:
     build:
@@ -771,7 +771,7 @@ services:
   #
   # mcp:            # read-only MCP server
   # stream:         # public WebSocket stream of raw events
-  # (the admin web app and the dashboard are placeholder pages inside `web` for now)
+  # (the admin web app and the dashboard are static files inside `web`)
 
 networks:
   default:

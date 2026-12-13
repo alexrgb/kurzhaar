@@ -1,6 +1,7 @@
 // spec: REQ-WEB-NC60
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { Session } from '@kurzhaar/web-shared/session';
 import { Unauthorized, type Api } from '../lib/api.ts';
 import { ago, formatDuration, formatNumber, formatPercent, formatUtc } from '../lib/format.ts';
 import { checkRange, intervalFor, rangeFor, readSelection, writeSelection, type Preset, type Selection } from '../lib/period.ts';
@@ -17,7 +18,7 @@ const PRESETS: { id: Preset; label: string }[] = [
   { id: 'custom', label: 'Dates' },
 ];
 
-export function Dashboard({ api, me, adminUrl, onSignedOut }: { api: Api; me: Me; adminUrl: string; onSignedOut: () => void }) {
+export function Dashboard({ api, session, me, adminUrl, onSignedOut }: { api: Api; session: Session; me: Me; adminUrl: string; onSignedOut: () => void }) {
   const [sites, setSites] = useState<Load<Site[]>>({ state: 'loading' });
   const [sel, setSel] = useState<Selection>(() => readSelection(window.location.search, Date.now()));
   const [draft, setDraft] = useState({ from: sel.from, to: sel.to });
@@ -72,7 +73,7 @@ export function Dashboard({ api, me, adminUrl, onSignedOut }: { api: Api; me: Me
   }
 
   async function signOut() {
-    await api.signOut();
+    await session.signOut();
     onSignedOut();
   }
 

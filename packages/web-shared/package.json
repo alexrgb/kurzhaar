@@ -1,0 +1,29 @@
+{
+  "name": "@kurzhaar/web-shared",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "What the dashboard and the admin web apps share: the session, the sign-in form and the base styles (ADR-FW1N)",
+  "type": "module",
+  "exports": {
+    "./session": "./src/session.ts",
+    "./SignIn": "./src/SignIn.tsx",
+    "./base.css": "./src/base.css"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "react": "^19.3.1",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=24.7"
+  }
+}
