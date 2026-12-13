@@ -100,7 +100,7 @@ test('each of the six hosts reaches its own service', async () => {
 
   const admin = await request(plain.http, 'admin.kurzhaar.localhost', '/users');
   assert.equal(admin.status, 200);
-  assert.match(admin.body, /admin web app/);
+  assert.match(admin.body, /<title>Kurzhaar admin<\/title>/);
 
   const appApi = await request(plain.http, 'app-api.kurzhaar.localhost', '/dashboard/v1/sites', { cookie: 'kz_access=t' });
   assert.equal(appApi.json.port, 8091);

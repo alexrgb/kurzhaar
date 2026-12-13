@@ -10,3 +10,4 @@ deploy/compose/.env
 docs
 **/.next
 apps/dashboard/web/out
+apps/admin/web/out

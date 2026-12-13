@@ -5,6 +5,7 @@ const config: NextConfig = {
   output: 'export',
   images: { unoptimized: true },
   reactStrictMode: true,
+  transpilePackages: ['@kurzhaar/web-shared'],
 };
 
 export default config;

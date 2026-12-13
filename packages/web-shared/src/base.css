@@ -1,0 +1,32 @@
+:root { color-scheme: light dark; --bg: #f7f7f5; --card: #fff; --ink: #1c1c1a; --muted: #6b6b66; --line: #e2e2dc; --accent: #2b6cb0; --accent-2: #c05621; --bad: #b42318; }
+@media (prefers-color-scheme: dark) { :root { --bg: #151514; --card: #1f1f1d; --ink: #ecece8; --muted: #9a9a93; --line: #34342f; --accent: #63a4e8; --accent-2: #f0a060; --bad: #f97066; } }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+header.bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
+header.bar .brand { font-weight: 700; }
+header.bar nav { display: flex; gap: 14px; align-items: center; color: var(--muted); }
+a { color: var(--accent); }
+main { max-width: 1040px; margin: 0 auto; padding: 20px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 16px; }
+label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+input, select, button { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); }
+button { cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 5px 0; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; font-size: 13px; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+.muted { color: var(--muted); }
+.error { color: var(--bad); }
+.signin { max-width: 340px; margin: 12vh auto; display: grid; gap: 12px; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.badge.off { color: var(--bad); border-color: var(--bad); }
+.row-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+button.danger { color: var(--bad); border-color: var(--bad); }
+code, .mono { font: 13px ui-monospace, monospace; word-break: break-all; }
+.notice { border-color: var(--accent); }
+.stack { display: grid; gap: 12px; }
+td.actions { text-align: right; }
