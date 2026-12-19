@@ -55,3 +55,14 @@ test('a refusal carries the server message', async () => {
   const { api: plain } = recorder(() => new Response('oops', { status: 500 }));
   await assert.rejects(plain.sites(), (e: Failed) => e.message === 'The server answered 500.');
 });
+
+// verifies: REQ-WEB-4A00.S2 (the form sends the current and the new password to the admin API with the CSRF header)
+test('the password change is a POST of both passwords, and a refusal carries the server reason', async () => {
+  const { calls, api } = recorder(() => new Response(null, { status: 204 }));
+  await api.changePassword('old-password-123', 'new-password-456');
+  assert.equal(`${calls[0]!.method} ${calls[0]!.url.slice(admin.length)}`, 'POST /admin/v1/me/password');
+  assert.deepEqual(calls[0]!.body, { currentPassword: 'old-password-123', newPassword: 'new-password-456' });
+  assert.equal(calls[0]!.csrf, '1');
+  const refused = recorder(() => Response.json({ statusCode: 403, message: 'the current password is wrong' }, { status: 403 }));
+  await assert.rejects(refused.api.changePassword('x', 'y'), (e: unknown) => e instanceof Failed && e.status === 403 && /current password is wrong/.test(e.message));
+});

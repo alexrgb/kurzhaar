@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { keyState, parseExpiry, sectionsFor } from '../src/lib/rules.ts';
+import { keyState, parseExpiry, passwordProblem, sectionsFor } from '../src/lib/rules.ts';
 
 // verifies: REQ-WEB-GM5B.S3 (controls a role may not use are not offered)
 test('a viewer is offered nothing, an admin no users, an owner everything', () => {
@@ -22,4 +22,12 @@ test('an expiry is empty, in the future, or refused', () => {
   assert.equal(parseExpiry('2026-03-02T10:30', now), '2026-03-02T10:30:00.000Z');
   assert.equal(parseExpiry('2026-02-01T10:30', now), null);
   assert.equal(parseExpiry('soon', now), null);
+});
+
+// verifies: REQ-WEB-4A00.S3 (a short password, two different new passwords or an unchanged one are refused before anything is sent)
+test('a new password is checked before it is sent', () => {
+  assert.match(passwordProblem('old-password-1', 'short', 'short')!, /at least 12/);
+  assert.match(passwordProblem('old-password-1', 'a-long-new-password', 'a-long-new-passwore')!, /differ/);
+  assert.match(passwordProblem('same-password-123', 'same-password-123', 'same-password-123')!, /differ from the current/);
+  assert.equal(passwordProblem('old-password-1', 'a-long-new-password', 'a-long-new-password'), undefined);
 });

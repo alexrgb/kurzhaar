@@ -1,4 +1,4 @@
-// spec: REQ-WEB-GM5B
+// spec: REQ-WEB-GM5B, REQ-WEB-4A00
 // What a role is offered (REQ-WEB-GM5B.S3). The backend checks the same rule again.
 import type { Role } from '@kurzhaar/web-shared/session';
 
@@ -29,4 +29,14 @@ export function parseExpiry(text: string, nowMs: number): string | undefined | n
 export function timeZones(): string[] {
   const list = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? [];
   return ['UTC', ...list.filter((z) => z !== 'UTC')];
+}
+
+export const MIN_PASSWORD_LENGTH = 12;
+
+/** What is wrong with the new password before anything is sent; undefined when it can be sent. */
+export function passwordProblem(current: string, next: string, repeat: string): string | undefined {
+  if (next.length < MIN_PASSWORD_LENGTH) return `The new password needs at least ${MIN_PASSWORD_LENGTH} characters.`;
+  if (next !== repeat) return 'The two new passwords differ.';
+  if (next === current) return 'The new password must differ from the current one.';
+  return undefined;
 }

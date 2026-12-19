@@ -1,4 +1,4 @@
-// spec: REQ-WEB-GM5B
+// spec: REQ-WEB-GM5B, REQ-WEB-4A00
 import { Failed, type Role, type Session } from '@kurzhaar/web-shared/session';
 import type { ApiKey, CreatedApiKey, Scope, Site, SiteKey, User } from './types.ts';
 
@@ -25,6 +25,7 @@ export interface Api {
   users(): Promise<User[]>;
   createUser(email: string, role: Role, password: string): Promise<User>;
   updateUser(id: string, change: { role?: Role; disabled?: boolean }): Promise<User>;
+  changePassword(currentPassword: string, newPassword: string): Promise<void>;
 }
 
 /** What the server said went wrong, in its own words when it gave a message. */
@@ -61,5 +62,6 @@ export function createApi(adminApi: string, session: Pick<Session, 'call'>): Api
     users: () => json('/users'),
     createUser: (email, role, password) => json('/users', 'POST', { email, role, password }),
     updateUser: (id, change) => json(`/users/${e(id)}`, 'PATCH', change),
+    changePassword: async (currentPassword, newPassword) => void (await run('/me/password', 'POST', { currentPassword, newPassword })),
   };
 }
