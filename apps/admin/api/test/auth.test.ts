@@ -240,3 +240,80 @@ test('session-public-key prints the public half only', async () => {
   assert.notEqual(bad.code, 0);
   assert.ok(!bad.out.includes('nope'));
 });
+
+const NEW_PW = 'brand-new-password-456';
+const change = (b: ReturnType<typeof Object>, current: string, next: string, opts?: { csrf?: boolean }) =>
+  (b as { req: (m: string, p: string, body?: unknown, o?: { csrf?: boolean }) => Promise<Response> }).req(
+    'POST',
+    '/admin/v1/me/password',
+    { currentPassword: current, newPassword: next },
+    opts,
+  );
+
+// verifies: REQ-ADMIN-73C6.S1 (a user of any role changes their own password; other sessions end; this browser stays in; audited without the password)
+test('every role changes its own password and the other sessions end', { skip }, () =>
+  withRig(async (r) => {
+    // A viewer, who has no other section, can change the password too (made first: the owner's changes below).
+    const viewer = await addUser(r, 'viewer');
+    const here = await owner(r);
+    const elsewhere = await owner(r);
+    assert.equal((await change(here, OWNER_PW, NEW_PW)).status, 204);
+    // This browser has fresh cookies and is still in.
+    assert.equal((await here.req('GET', '/admin/v1/me')).status, 200);
+    assert.equal((await here.req('POST', '/admin/v1/auth/refresh')).status, 204);
+    // The other browser cannot renew its session any more.
+    elsewhere.jar.delete('kz_access');
+    assert.equal((await elsewhere.req('POST', '/admin/v1/auth/refresh')).status, 401);
+    // Only the new password signs in.
+    assert.equal((await r.browser().signIn('owner@example.com', OWNER_PW)).status, 401);
+    assert.equal((await r.browser().signIn('owner@example.com', NEW_PW)).status, 204);
+    const entries = (await r.db.admin.query("SELECT actor, target, details FROM audit_log WHERE action = 'user.password_change'")).rows;
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].actor, entries[0].target);
+    assert.ok(!JSON.stringify(entries).includes(NEW_PW) && !JSON.stringify(entries).includes(OWNER_PW));
+    assert.equal((await change(viewer, 'viewer-password-123', NEW_PW)).status, 204);
+    assert.equal((await r.browser().signIn('viewer@example.com', NEW_PW)).status, 204);
+    assert.ok(!r.output.join('').includes(NEW_PW));
+  }));
+
+// verifies: REQ-ADMIN-73C6.S2 (a wrong current password: 403, nothing changes, no audit entry)
+test('a wrong current password changes nothing', { skip }, () =>
+  withRig(async (r) => {
+    const b = await owner(r);
+    assert.equal((await change(b, 'not-the-password-1', NEW_PW)).status, 403);
+    assert.equal((await r.browser().signIn('owner@example.com', OWNER_PW)).status, 204);
+    assert.equal((await r.browser().signIn('owner@example.com', NEW_PW)).status, 401);
+    assert.equal((await r.db.admin.query("SELECT count(*)::int AS n FROM audit_log WHERE action = 'user.password_change'")).rows[0].n, 0);
+  }));
+
+// verifies: REQ-ADMIN-73C6.S3 (many wrong current passwords: 429 even with the right one, until the window passes)
+test('guessing the current password through a session is throttled', { skip }, () =>
+  withRig(async (r) => {
+    const b = await owner(r);
+    for (let i = 0; i < 5; i++) assert.equal((await change(b, `guess-${i}-xxxxxx`, NEW_PW)).status, 403);
+    assert.equal((await change(b, OWNER_PW, NEW_PW)).status, 429);
+    r.now.ms += 15 * 60_000 + 1000;
+    // The access token (15 minutes) has expired by now: renew, then change.
+    assert.equal((await b.req('POST', '/admin/v1/auth/refresh')).status, 204);
+    assert.equal((await change(b, OWNER_PW, NEW_PW)).status, 204);
+  }));
+
+// verifies: REQ-ADMIN-73C6.S4 (a short new password or the same one: 400, nothing changes)
+test('an unusable new password is refused', { skip }, () =>
+  withRig(async (r) => {
+    const b = await owner(r);
+    assert.equal((await change(b, OWNER_PW, 'short')).status, 400);
+    assert.equal((await change(b, OWNER_PW, OWNER_PW)).status, 400);
+    assert.equal((await b.req('POST', '/admin/v1/me/password', { currentPassword: OWNER_PW })).status, 400);
+    assert.equal((await r.browser().signIn('owner@example.com', OWNER_PW)).status, 204);
+    assert.equal((await r.db.admin.query("SELECT count(*)::int AS n FROM audit_log WHERE action = 'user.password_change'")).rows[0].n, 0);
+  }));
+
+// verifies: REQ-ADMIN-73C6.S5 (no session: 401; no CSRF header: 403)
+test('changing the password needs a session and the CSRF header', { skip }, () =>
+  withRig(async (r) => {
+    assert.equal((await change(r.browser(), OWNER_PW, NEW_PW)).status, 401);
+    const b = await owner(r);
+    assert.equal((await change(b, OWNER_PW, NEW_PW, { csrf: false })).status, 403);
+    assert.equal((await r.browser().signIn('owner@example.com', OWNER_PW)).status, 204);
+  }));

@@ -20,6 +20,12 @@ export const SIGN_IN: SchemaObject = {
   properties: { email: { type: 'string' }, password: { type: 'string' } },
 };
 
+export const PASSWORD_CHANGE: SchemaObject = {
+  type: 'object',
+  required: ['currentPassword', 'newPassword'],
+  properties: { currentPassword: { type: 'string' }, newPassword: { type: 'string', minLength: 12 } },
+};
+
 export const USER: SchemaObject = {
   type: 'object',
   required: ['id', 'email', 'role'],

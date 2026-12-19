@@ -1,4 +1,4 @@
-// spec: REQ-ADMIN-ZSQR, REQ-ADMIN-PFAE, REQ-ADMIN-AQKQ, REQ-ADMIN-8YFB
+// spec: REQ-ADMIN-ZSQR, REQ-ADMIN-PFAE, REQ-ADMIN-AQKQ, REQ-ADMIN-8YFB, REQ-ADMIN-73C6
 // Sign-in, sessions, the guards every request passes, and user management (ADR-5F8M).
 import {
   Body,
@@ -19,7 +19,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ApiBody, ApiCookieAuth, ApiHeader, ApiNoContentResponse, ApiOkResponse, ApiCreatedResponse, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { ERROR, NEW_USER, SIGN_IN, USER, USER_CHANGE, USER_ROW } from './schemas.ts';
+import { ERROR, NEW_USER, PASSWORD_CHANGE, SIGN_IN, USER, USER_CHANGE, USER_ROW } from './schemas.ts';
 import type { Request, Response } from 'express';
 import type pg from 'pg';
 import { audit, inTransaction } from './db.ts';
@@ -83,6 +83,27 @@ function str(body: unknown, key: string): string {
   const v = (body as Record<string, unknown> | undefined)?.[key];
   if (typeof v !== 'string') throw badRequest(`${key} must be a string`);
   return v;
+}
+
+/** Issues an access token and a new refresh session, in the caller's transaction. */
+async function issueSession(
+  c: pg.ClientBase,
+  res: Response,
+  user: Pick<User, 'id' | 'role'>,
+  key: SessionKey,
+  now: number,
+  cookieDomain: string | undefined,
+): Promise<void> {
+  const refresh = newRefreshToken();
+  await c.query('INSERT INTO refresh_sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)', [
+    user.id,
+    sha256hex(refresh),
+    new Date(now + REFRESH_TTL_S * 1000),
+  ]);
+  res.setHeader('Set-Cookie', [
+    cookie(ACCESS_COOKIE, key.signAccess(user.id, user.role, Math.floor(now / 1000)), ACCESS_PATH, ACCESS_TTL_S, cookieDomain),
+    cookie(REFRESH_COOKIE, refresh, REFRESH_PATH, REFRESH_TTL_S),
+  ]);
 }
 
 // spec: REQ-ADMIN-ZSQR
@@ -152,18 +173,8 @@ export class AuthController {
   ) {}
 
   /** Issues an access token and a new refresh session, in the caller's transaction. */
-  private async issue(c: pg.ClientBase, res: Response, user: Pick<User, 'id' | 'role'>): Promise<void> {
-    const now = this.clock();
-    const refresh = newRefreshToken();
-    await c.query('INSERT INTO refresh_sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)', [
-      user.id,
-      sha256hex(refresh),
-      new Date(now + REFRESH_TTL_S * 1000),
-    ]);
-    res.setHeader('Set-Cookie', [
-      cookie(ACCESS_COOKIE, this.key.signAccess(user.id, user.role, Math.floor(now / 1000)), ACCESS_PATH, ACCESS_TTL_S, this.cookieDomain),
-      cookie(REFRESH_COOKIE, refresh, REFRESH_PATH, REFRESH_TTL_S),
-    ]);
+  private issue(c: pg.ClientBase, res: Response, user: Pick<User, 'id' | 'role'>): Promise<void> {
+    return issueSession(c, res, user, this.key, this.clock(), this.cookieDomain);
   }
 
   // spec: REQ-ADMIN-ZSQR, REQ-ADMIN-PFAE
@@ -258,10 +269,54 @@ export class AuthController {
 @ApiTags('auth')
 @ApiCookieAuth('session')
 export class MeController {
+  constructor(
+    @Inject(POOL) private readonly pool: pg.Pool,
+    @Inject(SESSION_KEY) private readonly key: SessionKey,
+    @Inject(CLOCK) private readonly clock: () => number,
+    @Inject(Limiters) private readonly limiters: Limiters,
+    @Inject(COOKIE_DOMAIN) private readonly cookieDomain: string | undefined,
+  ) {}
+
   @Get()
   @ApiOkResponse({ schema: USER })
   me(@Req() req: AuthedRequest): User {
     return req.user!;
+  }
+
+  // spec: REQ-ADMIN-73C6
+  @Post('password')
+  @HttpCode(204)
+  @ApiHeader({ name: 'X-Kurzhaar-CSRF', required: true, schema: { type: 'string', enum: ['1'] } })
+  @ApiBody({ schema: PASSWORD_CHANGE })
+  @ApiNoContentResponse({ description: 'Password changed; the other sessions of the user ended; new kz_access and kz_refresh cookies' })
+  @ApiResponse({ status: 400, schema: ERROR, description: 'The new password is too short or equals the current one' })
+  @ApiResponse({ status: 403, schema: ERROR, description: 'The current password is wrong' })
+  @ApiResponse({ status: 429, schema: ERROR, description: 'Too many failed attempts' })
+  async changePassword(@Body() body: unknown, @Req() req: AuthedRequest, @Res({ passthrough: true }) res: Response): Promise<void> {
+    const current = str(body, 'currentPassword');
+    const next = str(body, 'newPassword');
+    const user = req.user!;
+    const account = user.email.toLowerCase();
+    // Same limit as sign-in: a stolen session must not be a way to guess the password.
+    if (this.limiters.byAccount.blocked(account)) {
+      throw new HttpException({ statusCode: 429, message: 'too many failed attempts, try again later' }, 429);
+    }
+    const { rows } = await this.pool.query<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [user.id]);
+    if (!(await verifyPassword(current, rows[0]?.password_hash ?? DUMMY_HASH))) {
+      this.limiters.byAccount.fail(account);
+      throw new HttpException({ statusCode: 403, message: 'the current password is wrong' }, 403);
+    }
+    if (next.length < MIN_PASSWORD_LENGTH) throw badRequest(`the new password must have at least ${MIN_PASSWORD_LENGTH} characters`);
+    if (next === current) throw badRequest('the new password must differ from the current one');
+    this.limiters.byAccount.reset(account);
+    const hash = await hashPassword(next);
+    await inTransaction(this.pool, async (c) => {
+      await c.query('UPDATE users SET password_hash = $2 WHERE id = $1', [user.id, hash]);
+      // Every session, this browser's included, ends; this browser gets a fresh one.
+      await c.query('UPDATE refresh_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [user.id]);
+      await issueSession(c, res, user, this.key, this.clock(), this.cookieDomain);
+      await audit(c, { actor: user.id, action: 'user.password_change', target: user.id });
+    });
   }
 }
 
