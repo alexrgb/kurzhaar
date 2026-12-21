@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { labelIndexes, model, niceMax } from '../src/lib/chart-model.ts';
-import { ago, formatDuration, formatNumber, formatPercent, formatUtc } from '../src/lib/format.ts';
+import { ago, change, formatDuration, formatNumber, formatPercent, formatUtc } from '../src/lib/format.ts';
 
 test('numbers, shares and durations read well', () => {
   assert.equal(formatNumber(1234567), '1,234,567');
@@ -25,4 +25,16 @@ test('the scale is a round number above the data and labels are few', () => {
   assert.equal(niceMax(0), 4);
   assert.equal(labelIndexes(30).length <= 6, true);
   assert.deepEqual(labelIndexes(3), [0, 1, 2]);
+});
+
+// verifies: REQ-WEB-4BVA.S2 (a percentage for counts, points for a rate, new from zero, no change at zero)
+test('a change is a percentage, points for a rate, new from zero and none at zero', () => {
+  assert.deepEqual(change(120, 100, 'count'), { text: '+20.0%', direction: 'up' });
+  assert.deepEqual(change(75, 100, 'count'), { text: '−25.0%', direction: 'down' });
+  assert.deepEqual(change(5, 0, 'count'), { text: 'new', direction: 'new' });
+  assert.deepEqual(change(0, 0, 'count'), { text: 'no change', direction: 'same' });
+  assert.deepEqual(change(0, 10, 'count'), { text: '−100.0%', direction: 'down' });
+  assert.deepEqual(change(0.55, 0.5, 'rate'), { text: '+5.0 points', direction: 'up' });
+  assert.deepEqual(change(0.4, 0.5, 'rate'), { text: '−10.0 points', direction: 'down' });
+  assert.deepEqual(change(0.5, 0.5, 'rate'), { text: 'no change', direction: 'same' });
 });
