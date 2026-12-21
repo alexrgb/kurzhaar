@@ -13,3 +13,9 @@ td.path { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spa
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
 .totals .delta { font-size: 13px; margin-top: 4px; }
 .controls .check { display: flex; align-items: center; gap: 6px; }
+@media (max-width: 599px) {
+  .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .totals .value { font-size: 22px; }
+  .lists { grid-template-columns: minmax(0, 1fr); }
+  td.path { max-width: 40vw; }
+}

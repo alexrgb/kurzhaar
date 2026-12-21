@@ -30,3 +30,14 @@ code, .mono { font: 13px ui-monospace, monospace; word-break: break-all; }
 .notice { border-color: var(--accent); }
 .stack { display: grid; gap: 12px; }
 td.actions { text-align: right; }
+/* Phone-sized screens (REQ-WEB-9KX7). */
+@media (max-width: 599px) {
+  header.bar { flex-wrap: wrap; padding: 10px 12px; }
+  header.bar nav { flex-wrap: wrap; gap: 8px 12px; }
+  main { padding: 12px; }
+  input, select, button { min-height: 40px; font-size: 16px; }
+  .controls > label, .controls > label > input, .controls > label > select { min-width: 0; max-width: 100%; }
+  .card { overflow-x: auto; }
+  .signin { margin: 6vh auto; padding: 0 12px; }
+  .periods { flex-wrap: wrap; }
+}
