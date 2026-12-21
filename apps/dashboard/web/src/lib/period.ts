@@ -1,4 +1,4 @@
-// spec: REQ-WEB-NC60
+// spec: REQ-WEB-NC60, REQ-WEB-4BVA
 // The periods of the statistics screen. Every date is a UTC day.
 
 export type Preset = 'today' | '7d' | '30d' | 'custom';
@@ -38,6 +38,15 @@ export function rangeFor(preset: Exclude<Preset, 'custom'>, nowMs: number): Rang
   return { from: formatDay(end - length + 1), to: formatDay(end) };
 }
 
+/** The period of the same length that ends the day before `range` starts; undefined when it would start before 1970. */
+export function previousRange(range: Range): Range | undefined {
+  const a = parseDay(range.from);
+  const b = parseDay(range.to);
+  if (a === undefined || b === undefined) return undefined;
+  const from = parseDay(formatDay(a - (b - a + 1)));
+  return from === undefined ? undefined : { from: formatDay(from), to: formatDay(a - 1) };
+}
+
 export type Checked = { ok: true; range: Range } | { ok: false; message: string };
 
 /** Two dates typed by the user, checked the way the API checks them. */
@@ -60,6 +69,7 @@ export interface Selection {
   preset: Preset;
   from: string;
   to: string;
+  compare: boolean;
 }
 
 /** The selection kept in the address, so that a page can be shared or reloaded. */
@@ -70,7 +80,7 @@ export function readSelection(search: string, nowMs: number): Selection {
   const fallback = rangeFor('7d', nowMs);
   const from = q.get('from') ?? fallback.from;
   const to = q.get('to') ?? fallback.to;
-  return { site: q.get('site') ?? undefined, preset, from, to };
+  return { site: q.get('site') ?? undefined, preset, from, to, compare: q.get('compare') === '1' };
 }
 
 export function writeSelection(s: Selection): string {
@@ -81,5 +91,6 @@ export function writeSelection(s: Selection): string {
     q.set('from', s.from);
     q.set('to', s.to);
   }
+  if (s.compare) q.set('compare', '1');
   return `?${q.toString()}`;
 }

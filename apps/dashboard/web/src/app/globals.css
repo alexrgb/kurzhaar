@@ -11,3 +11,5 @@ td.path { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-spa
 .chart .grid { stroke: var(--line); }
 .legend { display: flex; gap: 14px; color: var(--muted); font-size: 13px; margin-top: 6px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
+.totals .delta { font-size: 13px; margin-top: 4px; }
+.controls .check { display: flex; align-items: center; gap: 6px; }

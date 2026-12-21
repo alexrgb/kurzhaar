@@ -26,3 +26,12 @@ test('a failed renewal is Unauthorized, and a server error is not', async () => 
   const broken = (async () => new Response(null, { status: 500 })) as typeof fetch;
   await assert.rejects(createApi(app, createSession(admin, broken)).sites(), (e: Error) => !(e instanceof Unauthorized));
 });
+
+// verifies: REQ-WEB-4BVA.S2 (the previous period is read as a summary of its own dates)
+test('the summary of a period is one read of the summary report', async () => {
+  const calls: string[] = [];
+  const fake = (async (url: string) => (calls.push(url), Response.json({ visitors: 1 }))) as typeof fetch;
+  const s = await createApi(app, createSession(admin, fake)).summary('a b', '2026-02-25', '2026-03-03');
+  assert.equal(s.visitors, 1);
+  assert.deepEqual(calls, ['https://app-api.x.org/dashboard/v1/sites/a%20b/stats/summary?from=2026-02-25&to=2026-03-03']);
+});

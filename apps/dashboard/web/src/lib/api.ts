@@ -1,4 +1,4 @@
-// spec: REQ-WEB-NC60
+// spec: REQ-WEB-NC60, REQ-WEB-4BVA
 import { Failed, Unauthorized, type Session } from '@kurzhaar/web-shared/session';
 import type { Report, Row, Series, Site, Summary } from './types.ts';
 
@@ -7,6 +7,7 @@ export { siblingOrigin, Unauthorized, Failed } from '@kurzhaar/web-shared/sessio
 export interface Api {
   sites(): Promise<Site[]>;
   freshness(site: string): Promise<string | null>;
+  summary(site: string, from: string, to: string, signal?: AbortSignal): Promise<Summary>;
   report(site: string, from: string, to: string, interval: 'hour' | 'day', signal?: AbortSignal): Promise<Report>;
 }
 
@@ -25,6 +26,7 @@ export function createApi(appApi: string, session: Pick<Session, 'call'>): Api {
     async freshness(site) {
       return (await read<{ lastEventAt: string | null }>(`${q(site)}/freshness`)).lastEventAt;
     },
+    summary: (site, from, to, signal) => read<Summary>(`${q(site)}/stats/summary?from=${from}&to=${to}`, signal),
     async report(site, from, to, interval, signal) {
       const range = `from=${from}&to=${to}`;
       const [summary, series, pages, entryPages, exitPages, referrers, countries] = await Promise.all([

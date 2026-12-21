@@ -1,4 +1,4 @@
-// spec: REQ-WEB-NC60
+// spec: REQ-WEB-NC60, REQ-WEB-4BVA
 const number = new Intl.NumberFormat('en-US');
 
 export function formatNumber(n: number): string {
@@ -39,4 +39,22 @@ export function ago(iso: string, nowMs: number): string {
 /** A label for a point of a series: the day, or the hour of a day. */
 export function pointLabel(time: string, interval: 'day' | 'hour'): string {
   return interval === 'hour' ? `${time.slice(5, 10)} ${time.slice(11, 13)}:00` : time;
+}
+
+export interface Change {
+  text: string;
+  direction: 'up' | 'down' | 'same' | 'new';
+}
+
+/** How a total changed: a percentage of the previous value, or percentage points for a rate. */
+export function change(current: number, previous: number, kind: 'count' | 'rate'): Change {
+  if (kind === 'rate') {
+    const points = (current - previous) * 100;
+    if (Math.abs(points) < 0.05) return { text: 'no change', direction: 'same' };
+    return { text: `${points > 0 ? '+' : '−'}${Math.abs(points).toFixed(1)} points`, direction: points > 0 ? 'up' : 'down' };
+  }
+  if (previous === 0) return current === 0 ? { text: 'no change', direction: 'same' } : { text: 'new', direction: 'new' };
+  const percent = ((current - previous) / previous) * 100;
+  if (Math.abs(percent) < 0.05) return { text: 'no change', direction: 'same' };
+  return { text: `${percent > 0 ? '+' : '−'}${Math.abs(percent).toFixed(1)}%`, direction: percent > 0 ? 'up' : 'down' };
 }
